@@ -1,33 +1,40 @@
-import { Container } from "@/components/container";
+import type { MenuEntry } from "@/components/site-header";
 import { PanelAwareLink } from "@/components/panel-aware-link";
-import { ThemePicker } from "@/components/theme/theme-picker";
-import { siteConfig } from "@/lib/site-config";
-import { navItemHref } from "@/lib/routes";
-import type { CustomTheme } from "@/app/generated/prisma/client";
+import { ThemeChoice } from "@/components/theme/theme-choice";
+import { CopyButton } from "@/components/ui/copy-button";
 
-type NavPage = { slug: string } | null;
-type NavTop = { id: string; label: string; href: string | null; page: NavPage };
+type SiteFooterProps = {
+  name: string;
+  entries: MenuEntry[];
+  /** The address of the Minecraft server. */
+  address: string;
+  themes: { key: string; name: string }[];
+};
 
-export function SiteFooter({ navItems, customThemes }: { navItems: NavTop[]; customThemes: CustomTheme[] }) {
-  const year = new Date().getFullYear();
-
+/** The rock below every page: the way on, the address to play at, and the colors. */
+export function SiteFooter({ name, entries, address, themes }: SiteFooterProps) {
   return (
-    <footer className="border-t border-border">
-      <Container className="flex flex-col gap-4 py-8 text-sm text-muted sm:flex-row sm:items-center sm:justify-between">
-        <p>
-          &copy; {year} {siteConfig.name}. Not affiliated with Mojang, Microsoft, or Hypixel Studios.
-        </p>
-        <div className="flex flex-wrap items-center gap-4">
-          <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2">
-            {navItems.map((item) => (
-              <PanelAwareLink key={item.id} href={navItemHref(item)} className="transition-colors hover:text-foreground">
-                {item.label}
-              </PanelAwareLink>
-            ))}
-          </nav>
-          <ThemePicker customThemes={customThemes} />
+    <footer className="foot">
+      <div className="wrap foot__grid">
+        <nav aria-label="Footer">
+          <ul className="foot__links">
+            {entries.map(({ id, label, href }) => href && <li key={id}><PanelAwareLink href={href}>{label}</PanelAwareLink></li>)}
+          </ul>
+        </nav>
+        <div className="foot__address">
+          <p>
+            <span className="foot__label">Minecraft server address</span>
+            <span className="foot__host" data-copied-text>
+              {address}
+            </span>
+          </p>
+          <CopyButton text={address} />
         </div>
-      </Container>
+        <ThemeChoice themes={themes}>Theme</ThemeChoice>
+        <small>
+          © {new Date().getFullYear()} {name}. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
+        </small>
+      </div>
     </footer>
   );
 }

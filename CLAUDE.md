@@ -14,14 +14,14 @@ in the schema), and the generated client requires an explicit driver adapter —
 ## Commands
 
 ```bash
+./setup.sh               # server: install/update/restore the live site; own computer: set up for development
 npm run dev              # start dev server, http://localhost:3000
 npm run build             # production build
 npm run start              # run a production build
 npm run lint                # eslint
-npm test                     # vitest -- narrow, targeted contract tests only (see Verification below)
-npm run db:seed           # seed placeholder content (re-runnable; --pages-only skips content overwrite)
+npm test                     # vitest -- narrow, targeted contract tests only (see Testing below)
+npm run db:seed           # fill an empty database with the starting content; adds missing built-in pages
 npm run db:backup          # timestamped SQLite backup into backups/ (keeps last 7)
-npm run create-admin        # create/update an OWNER or ADMIN account
 
 # Prisma
 npx prisma migrate dev --name <migration-name>   # create + apply a migration
@@ -29,8 +29,9 @@ npx prisma generate                                # regenerate the client into 
 npx prisma studio                                    # browse the SQLite DB
 ```
 
-The seed script lives at `prisma/seed.ts`; all writes are upserts so it is safe to
-re-run, and `npm run db:seed -- --pages-only` skips the content-overwriting portions.
+The seed script lives at `prisma/seed.ts`, its texts in `lib/starter-content.ts`. It never
+changes what is there, so it is safe to re-run. To see changed starting content, delete
+`prisma/dev.db` and run `./setup.sh`.
 
 ## Known environment issue: Node V8 crash on this machine
 
@@ -48,34 +49,45 @@ re-run, and `npm run db:seed -- --pages-only` skips the content-overwriting port
   times. Same fix, invoke the entry directly:
   `node --no-turbofan node_modules/typescript/lib/tsc.js --noEmit`
   `node --no-turbofan node_modules/eslint/bin/eslint.js`
-- `npm run db:seed`/`npm run create-admin` (both run via `tsx`) also crash, and the
+- `npm run db:seed`/`npm run db:backup` (both run via `tsx`) also crash, and the
   usual fix doesn't work here: `tsx`'s own CLI (`node_modules/tsx/dist/cli.mjs`)
   re-spawns itself as a child process, so a `--no-turbofan` passed on the parent
   `node` invocation never reaches the process that actually crashes. Bypass the CLI
   entirely and use tsx's CommonJS register hook instead, which runs in-process (no
   spawn) and still resolves the `@/...` tsconfig path aliases these scripts use:
   `node --no-turbofan -r tsx/cjs prisma/seed.ts`
-  (swap the script path for `scripts/create-admin.ts` etc. as needed).
+  (swap the script path for `scripts/backup-db.ts` etc. as needed).
 
 If a fresh `npm install`/`npx prisma ...`/`npx tsc`/`npm run lint`/`npm run db:seed`
 fails with the fatal error above, retry with these flags before assuming something
 is actually broken. `npm test` (vitest) has not been observed to hit this crash and
 does not need the `--no-turbofan` workaround.
 
+## Running the live site: only `./setup.sh`
+
+Whoever runs the site uses one command, `./setup.sh`, and does everything else in the browser. Keep it
+that way: a server task (updating, restoring, a setting) becomes part of setup, and an everyday task
+becomes a page under `/admin`. Do not add npm scripts for them, or documentation that has someone type
+docker commands or edit files on the server. When a step fails, setup repairs it or explains it in
+plain words.
+
+Setup creates the first `OWNER` account (`scripts/lib/owner-account.ts`). Every other account is made at
+`/admin/users` by an owner or a developer. A `DEVELOPER` has every right of an `OWNER`: check for both with
+`isOwnerRole()` (`lib/roles.ts`) or `requireOwner()`, never by comparing with `"OWNER"`.
+
 ## Testing
 
-vitest is installed (`npm test`), but used narrowly: direct contract tests for a handful of
-security-sensitive route handlers, not a project-wide suite. `app/api/panel/identity/route.test.ts`
-is the reference example — it imports the route's exported handlers directly (no running server
-needed) and exercises them against a real database.
+vitest is installed (`npm test`), but used narrowly: contract tests for security gates (accounts, the
+panel, the wiki entrance), for what keeps data intact (undo, revisions), and for
+`scripts/container-start.sh` and `scripts/backup-db.ts`, which run unattended against the live database.
+It is not a project-wide suite. `app/api/panel/identity/route.test.ts` is the reference example — it
+imports the route's exported handlers directly (no running server needed) and exercises them against a
+real database.
 
-Tests run against a dedicated `prisma/test.db`, never `prisma/dev.db`:
-`test/global-setup.ts` deletes any leftover file, runs `prisma migrate deploy` against it before the
-suite starts, and deletes it again afterward; `test/setup.ts` points `DATABASE_URL` at that file before
-any test file's own imports (and therefore `lib/prisma.ts`) evaluate. A test file that creates rows is
-responsible for cleaning them up (see `createUser`/`afterEach` in the reference example) and for
-calling `prisma.$disconnect()` in an `afterAll` so Windows releases the file handle before teardown
-tries to delete it.
+Tests never touch `prisma/dev.db`: `test/global-setup.ts` migrates an empty database in a folder outside
+the project, and `test/setup.ts` gives every test file its own copy before `lib/prisma.ts` is loaded.
+Files can therefore run at the same time. Within a file, tests share that copy: use `clearDatabase()` from
+`test/content.ts`, or clean up what a test creates.
 
 Most of the app still has no test coverage and is verified by typecheck, lint, `next build` (when
 routing or the server/client boundary changed), and a manual walkthrough against `npm run dev` — adding
@@ -84,20 +96,23 @@ reference example (a security gate, a data-integrity invariant), not as a blanke
 
 ## Environment variables
 
-Copy `.env.example` to `.env` and fill in real values:
+`./setup.sh` creates these files from `.env.example`: `.env` for development, `.env.production` on a
+server.
 
 - `DATABASE_URL` — SQLite file path (default `file:./prisma/dev.db`)
 - `AUTH_SECRET` — Auth.js session secret
+- `AUTH_URL` — public origin of the live site; also the base for absolute links (`lib/site-url.ts`)
 - `MC_SERVER_HOST` / `MC_SERVER_PORT` — Minecraft server for the live Minecraft-Java status ping
 
 ## Production-safety check (mandatory — every change, not just migrations)
 
 This checkout is the development/source repository, not the live site. Work in
-this workspace does not modify the deployed VPS; a later deployment pulls this
-repository to the VPS and applies the release there. The live site is deployed
-manually by running `prisma migrate deploy` + `npm run db:seed -- --pages-only` (see
-`docs/DEPLOYMENT.md`) against **a different SQLite database than this dev
-machine's**. A change
+this workspace does not modify the deployed VPS; the live site is updated by
+running `./setup.sh` there, which pulls this repository and replaces the
+container. On every start the container applies missing migrations, to a copy
+that then takes the database's place, and runs the seed
+(`scripts/container-start.sh`, see `docs/DEPLOYMENT.md`): unattended, and
+against **a different SQLite database than this dev machine's**. A change
 that only works against *this* `prisma/dev.db` is not done. This already
 broke a real deploy once — commit `ac831b6`: a migration's backfill `UPDATE`
 statements had `Block.id` values hardcoded from this dev database; those ids
@@ -115,13 +130,10 @@ variables, or `Dockerfile`/`docker-compose.yml`/`Caddyfile`:
       foreign keys already in place) — never a literal id, count, or other
       value read off this machine's `prisma/dev.db`. Scan the migration for
       anything that looks like a Prisma cuid before calling it done.
-- [ ] **`prisma/seed.ts` changes stay idempotent.** Every write must be an
-      upsert (or an insert gated on proving the row doesn't exist yet),
-      never an unconditional `create` outside the existing guarded
-      `seedPagesAndNav()` bootstrap — the live database already has real
-      content the first time any new seed code runs against it, so an
-      unconditional create would duplicate rows or throw on a
-      unique-constraint clash.
+- [ ] **`prisma/seed.ts` never changes what is there.** `createStarterContent()`
+      only fills an empty database. Everything outside of it runs on every
+      start against a live database that already has real content: it may add
+      a row after proving that it is missing, and nothing else.
 - [ ] **New/changed env vars are documented** in both `.env.example` and the
       table in `docs/DEPLOYMENT.md`, not just read via `process.env`
       somewhere.
@@ -150,14 +162,34 @@ Pages may optionally redirect to an absolute HTTP(S) URL or a root-relative
 path. Protected pages cannot redirect, and root-relative redirect chains are
 cycle-checked before they are written.
 
+Renaming a page leaves a hidden page at the old address that forwards to the new one.
+
 Auth.js JWT sessions refresh role, email, and name from the live user row on each authenticated request.
+Changing a password signs out every other browser of that account.
+
+## Changing data
+
+All requests share one SQLite connection, so a write outside of a transaction can disappear when another
+request's transaction rolls back. Every change therefore goes through `changeResponse()`
+(`lib/change-response.ts`): one transaction, with everything it depends on read inside it, a history
+entry, and the answer. ESLint refuses writes past it. Undo (`lib/audit-undo.ts`) works on those entries.
+
+## The wiki entrance
+
+`/api/wiki` lets an assistant (a language model) keep the wiki up to date with a key that opens nothing
+else. An owner makes the key at `/admin/wiki-assistant`. `GET /api/wiki` answers with everything the
+assistant has to know; that text comes from `lib/wiki-entrance/{guide,standards}.ts` and is part of the
+contract, so a change to what the entrance accepts, or to the wiki's standards, has to change it too.
+`app/api/wiki/route.test.ts` holds the promises.
 
 ## Project structure
 
 - `app/` — routes, layouts, pages (App Router)
 - `components/` — shared UI components
-- `lib/` — data layer, Prisma client singleton, utilities
+- `components/blocks/` — `views/` is what visitors get as finished HTML, `editors/` what admins load in edit mode
+- `lib/` — data layer, Prisma client singleton, utilities; one concern per module
 - `prisma/` — schema, migrations, and the local SQLite DB file
+- `app/styles/` — the design: colors, type, and component classes, one file per part of the page
 - `test/` — vitest global setup/teardown and env setup (see "Testing" above); test files themselves
   live next to the code they cover (e.g. `app/api/panel/identity/route.test.ts`)
 

@@ -1,44 +1,29 @@
-import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
+import { editingDisabled, unauthorized } from "@/lib/api-response";
+import { recordAuditLog, ruleSectionSnapshot } from "@/lib/audit-log";
 import { requireAdmin, requireEditingEnabled } from "@/lib/auth-guard";
-import { apiSuccess, badRequest, editingDisabled, internalError, unauthorized, validationError } from "@/lib/api-response";
+import { changeResponse } from "@/lib/change-response";
+import { nextPlace } from "@/lib/ordering";
+import { readBody } from "@/lib/request-body";
 import { ruleSectionCreateSchema } from "@/lib/validation/content";
-import { requireOwningBlock } from "@/lib/block-ownership";
-
-export async function GET() {
-  try {
-    const sections = await prisma.ruleSection.findMany({
-      orderBy: { order: "asc" },
-      include: { rules: { orderBy: { order: "asc" } } },
-    });
-    return apiSuccess(sections);
-  } catch (error) {
-    return internalError(error);
-  }
-}
 
 export async function POST(req: Request) {
   if (!(await requireAdmin())) return unauthorized();
   if (!(await requireEditingEnabled())) return editingDisabled();
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return badRequest("Request body must be valid JSON.");
-  }
+  const body = await readBody(req, ruleSectionCreateSchema);
+  if (body instanceof Response) return body;
 
-  const parsed = ruleSectionCreateSchema.safeParse(body);
-  if (!parsed.success) return validationError(parsed.error);
+  return changeResponse(
+    "Rule list",
+    async (tx, { actorEmail }) => {
+      const ruleList = await tx.block.findFirst({ where: { id: body.blockId, type: "ruleList" } });
+      if (!ruleList) return null;
 
-  const owning = await requireOwningBlock(parsed.data.blockId, "ruleList");
-  if (!owning.ok) return owning.response;
-
-  try {
-    const section = await prisma.ruleSection.create({ data: parsed.data });
-    revalidatePath("/rules");
-    return apiSuccess(section, { status: 201 });
-  } catch (error) {
-    return internalError(error);
-  }
+      const order = await nextPlace(tx, { table: "ruleSection", parentId: body.blockId });
+      const created = await tx.ruleSection.create({ data: { ...body, order } });
+      await recordAuditLog(tx, { entityType: "RuleSection", entityId: created.id, action: "create", before: null, after: ruleSectionSnapshot(created), actorEmail });
+      return created;
+    },
+    { status: 201 },
+  );
 }

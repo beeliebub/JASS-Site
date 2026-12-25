@@ -12,6 +12,9 @@ export function formatBytes(bytes: number) {
   return `${value.toFixed(1)} ${units[unitIndex]}`;
 }
 
+/** "1 post", "3 posts" */
+export const countOf = (count: number, thing: string) => `${count} ${thing}${count === 1 ? "" : "s"}`;
+
 /**
  * Java's Properties parser treats a literal ':' as a key/value separator
  * even mid-value, so every colon in the download URL (the "https://" scheme

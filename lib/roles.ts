@@ -1,15 +1,29 @@
 /**
- * Pure role check with no Prisma or next-auth import, so code that only
- * needs this one rule (e.g. app/api/panel/identity/route.ts) never drags in
- * the session/adapter machinery those packages bring with them.
+ * What an account may do. No Prisma or next-auth import here, so that code
+ * that only needs these rules, in the browser or in the panel's routes, does
+ * not drag in what those packages bring with them.
  */
 
+/** From the most rights to the fewest. */
+export const ROLES = ["OWNER", "DEVELOPER", "ADMIN"] as const;
+
+type AnyRole = string | undefined | null;
+
 /**
- * True for both site-editing roles. `OWNER` is a superset of `ADMIN` (it can
- * additionally manage user accounts via `requireOwner()`) -- every place that
- * used to check `role === "ADMIN"` must accept `OWNER` too, or an `OWNER`
- * account gets silently locked out of every admin-gated route/UI affordance.
+ * Accounts, wiki keys, backups and the lock on all changes. A developer may do
+ * all that an owner may. The one difference is that the site always keeps an
+ * OWNER, so comparing with "OWNER" is only right where that rule is checked.
  */
-export function isAdminRole(role: string | undefined | null): boolean {
-  return role === "ADMIN" || role === "OWNER";
+export function isOwnerRole(role: AnyRole): boolean {
+  return role === "OWNER" || role === "DEVELOPER";
+}
+
+/** Whoever may edit the site, which every role may. */
+export function isAdminRole(role: AnyRole): boolean {
+  return role === "ADMIN" || isOwnerRole(role);
+}
+
+/** The role as the server panel knows it: it has no name for a developer, who has the rights of an owner there too. */
+export function panelRole(role: (typeof ROLES)[number]): "OWNER" | "ADMIN" {
+  return isOwnerRole(role) ? "OWNER" : "ADMIN";
 }

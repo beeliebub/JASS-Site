@@ -1,0 +1,292 @@
+/* A single word can be wider than its place. It is broken then, instead of running into what stands beside it. */
+.section__margin,
+.signs,
+.trail,
+.rules,
+.entries,
+.banner {
+  overflow-wrap: anywhere;
+}
+
+/* "Whack-a-Mole" stays in one piece, but only as long as a whole line is wide enough for it. */
+@media (width < 48rem) {
+  :is(.section__margin, .signs, .trail, .rules, .entries, .banner, .key) .whole {
+    display: inline-block;
+    max-width: 100%;
+    white-space: normal;
+  }
+}
+
+/* --- Signs on a post --- */
+
+.signs {
+  position: relative;
+  display: grid;
+  gap: 0.875rem;
+  padding-block: 0.25rem 2.5rem;
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: -1.375rem;
+    bottom: 0;
+    left: 3.25rem;
+    width: 0.75rem;
+    border: var(--pen) solid var(--line);
+    border-block: 0;
+    background: var(--i-wood);
+  }
+
+  @media (width < 48rem) {
+    &::before {
+      top: -0.625rem;
+      left: 2rem;
+    }
+  }
+}
+
+/* Without a heading above it, the drawing and the post stand side by side, middle to middle. */
+.section__margin:has(> .signs__plate:first-child) {
+  &,
+  & + .section__content {
+    align-self: center;
+  }
+}
+
+/* The post rises above its first sign, and must not touch what stands over it. */
+.section--plain:has(> .wrap > .section__content > .signs) {
+  margin-top: var(--gap);
+}
+
+.signs__plate {
+  max-width: 24rem;
+
+  h2 + & {
+    margin-top: 1.25rem;
+  }
+
+  @media (width < 48rem) {
+    max-width: 20rem;
+    margin: 0 auto -0.5rem;
+  }
+}
+
+/* A sign carries the color of the page it leads to: the same field as the cover there. */
+.sign {
+  --sign-fill: var(--background);
+  --sign-ink: var(--foreground);
+  position: relative;
+  display: block;
+  text-decoration: none;
+
+  &:is(.tone-neutral, .tone-primary, .tone-info, .tone-danger) {
+    --sign-fill: color-mix(in oklab, var(--tone) var(--day), color-mix(in oklab, var(--tone) var(--tone-night), var(--background)));
+    --sign-ink: color-mix(in oklab, var(--tone-ink) var(--day), var(--foreground));
+  }
+
+  &:is(.tone-accent, .tone-warning, a:hover) {
+    --sign-fill: var(--accent);
+    --sign-ink: var(--accent-foreground);
+  }
+
+  .board {
+    --step: 14px;
+    --board-line: var(--line);
+    --board-fill: var(--sign-fill);
+    --board-ink: var(--sign-ink);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 0.25rem 1.5rem;
+    min-height: 6rem;
+    padding: 1rem 4.5rem 1rem 1.5rem;
+
+    &:has(.sign__picture) {
+      grid-template-columns: 4.5rem minmax(0, 1fr);
+      column-gap: 1.125rem;
+      padding-left: 1rem;
+    }
+  }
+
+  @media (width < 48rem) {
+    .board {
+      --step: 10px;
+      min-height: 5.5rem;
+      padding: 1rem 3.25rem 1.125rem 1.125rem;
+    }
+  }
+
+  /* The text stands beside the title, as long as all titles on the post are short. */
+  @media (width >= 64rem) {
+    .signs:not(.signs--long) & .board {
+      grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
+      column-gap: 1.5rem;
+
+      &:has(.sign__picture) {
+        grid-template-columns: 4.5rem minmax(0, 11rem) minmax(0, 1fr);
+      }
+    }
+  }
+}
+
+.sign__title {
+  min-width: 0;
+  font: 760 1.75rem / 1.1 var(--font-display);
+  letter-spacing: -0.012em;
+
+  @media (width < 48rem) {
+    font-size: 1.5rem;
+  }
+}
+
+.sign__text {
+  min-width: 0;
+  font-weight: 450;
+  line-height: 1.42;
+  text-wrap: balance;
+}
+
+.sign__picture {
+  grid-row: 1 / span 2;
+  align-self: start;
+  width: 4.5rem;
+  height: 4.5rem;
+  border: var(--pen) solid var(--line);
+  object-fit: cover;
+
+  @media (width >= 64rem) {
+    .signs:not(.signs--long) & {
+      grid-row: 1;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  a.sign .board {
+    transition: transform 0.18s steps(3);
+  }
+
+  a.sign:hover .board {
+    transform: translateX(6px);
+  }
+}
+
+/* --- Steps along a trail --- */
+
+.trail {
+  display: grid;
+  row-gap: 1.75rem;
+}
+
+.step {
+  position: relative;
+  min-height: 5.5rem;
+  padding: 0.375rem 0 0 4rem;
+
+  /* The way to the next one. */
+  &:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: 3.25rem;
+    bottom: -1.375rem;
+    left: 1.25rem;
+    border-left: 3px dashed var(--line);
+  }
+}
+
+.step__number {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  background: var(--foreground);
+  color: var(--background);
+  font: 800 1.4375rem / 1 var(--font-display);
+
+  /* You have arrived. */
+  .step:last-child > & {
+    background: var(--accent);
+    color: var(--accent-foreground);
+    box-shadow: inset 0 0 0 var(--pen) var(--line);
+  }
+}
+
+.step__title {
+  font-size: var(--text-xl);
+}
+
+.step__text {
+  margin-top: 0.5rem;
+  color: var(--muted);
+}
+
+/* A few short steps run across. */
+@media (width >= 72rem) {
+  .trail--across {
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    column-gap: var(--col);
+
+    .step {
+      min-height: 0;
+      padding: 4rem 0 0;
+
+      &:not(:last-child)::after {
+        top: 1.3125rem;
+        right: calc(var(--col) * -1 + 0.75rem);
+        bottom: auto;
+        left: 3.5rem;
+        border-top: 3px dashed var(--line);
+        border-left: 0;
+      }
+    }
+  }
+}
+
+/* --- Rules --- */
+
+.rules {
+  display: grid;
+  gap: 1.75rem var(--col);
+
+  @media (width >= 48rem) {
+    row-gap: 2.25rem;
+  }
+
+  /* Any narrower, and two columns would leave four words to a line. */
+  @media (width >= 78rem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.rule {
+  display: grid;
+  grid-template-columns: 2.875rem minmax(0, 1fr);
+  align-content: start;
+  align-items: baseline;
+
+  @media (width >= 48rem) {
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+  }
+}
+
+.rule__number {
+  font: 800 1.625rem / 1 var(--font-display);
+  letter-spacing: -0.03em;
+
+  @media (width >= 48rem) {
+    font-size: 2rem;
+  }
+}
+
+.rule__title {
+  font-size: 1.25rem;
+}
+
+.rule__text {
+  grid-column: 2;
+  max-width: var(--measure);
+  margin-top: 0.5rem;
+}

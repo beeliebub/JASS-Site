@@ -1,64 +1,51 @@
-/**
- * Pure color helpers for the custom-accent picker. No dependencies,
- * unit-testable in isolation. All inputs are treated as untrusted (accent
- * hex ultimately comes from a visitor via localStorage / the picker UI), so
- * every function validates/clamps rather than assuming well-formed input.
- */
+/** Calculations with colors written as "#rrggbb". */
 
 export type Rgb = { r: number; g: number; b: number };
 
-/** Accepts `#rgb` or `#rrggbb` (case-insensitive). Returns null if invalid. */
+/** Accepts `#rgb` or `#rrggbb` in any case. Returns null for anything else. */
 export function parseHex(hex: string): Rgb | null {
-  const match = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(hex.trim());
+  const match = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
   if (!match) return null;
-
-  const value = match[1];
-  if (value.length === 3) {
-    const r = parseInt(value[0] + value[0], 16);
-    const g = parseInt(value[1] + value[1], 16);
-    const b = parseInt(value[2] + value[2], 16);
-    return { r, g, b };
-  }
-
-  const r = parseInt(value.slice(0, 2), 16);
-  const g = parseInt(value.slice(2, 4), 16);
-  const b = parseInt(value.slice(4, 6), 16);
+  const digits = match[1].length === 3 ? match[1].replace(/./g, "$&$&") : match[1];
+  const [r, g, b] = [0, 2, 4].map((start) => parseInt(digits.slice(start, start + 2), 16));
   return { r, g, b };
 }
 
-function clampByte(n: number): number {
-  return Math.min(255, Math.max(0, Math.round(n)));
+export function rgbToHex({ r, g, b }: Rgb): string {
+  return `#${[r, g, b].map((part) => Math.min(255, Math.max(0, Math.round(part))).toString(16).padStart(2, "0")).join("")}`;
 }
 
-function toHexByte(n: number): string {
-  return clampByte(n).toString(16).padStart(2, "0");
+/** The three parts as amounts of light instead of as numbers for a screen. */
+function linear({ r, g, b }: Rgb): [number, number, number] {
+  const part = (value: number) => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4);
+  return [part(r), part(g), part(b)];
 }
 
-export function rgbToHex(r: number, g: number, b: number): string {
-  return `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`;
+/** How bright a color is, from 0 (black) to 1 (white). */
+export function luminance(hex: string): number {
+  const [r, g, b] = linear(parseHex(hex) ?? { r: 0, g: 0, b: 0 });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-/** WCAG 2.x relative luminance, 0 (black) - 1 (white). */
-export function relativeLuminance({ r, g, b }: Rgb): number {
-  const channel = (c: number) => {
-    const s = c / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+/** How well one color can be read on another, from 1 to 21. Text needs 4.5. */
+export function contrast(one: string, other: string): number {
+  const [darker, lighter] = [luminance(one), luminance(other)].sort((a, b) => a - b);
+  return (lighter + 0.05) / (darker + 0.05);
 }
 
-/** Dark or light foreground hex, whichever reads better on `hex`. */
-export function readableForeground(hex: string): string {
-  const rgb = parseHex(hex);
-  if (!rgb) return "#edf2ec";
-  return relativeLuminance(rgb) > 0.4 ? "#05130a" : "#edf2ec";
+/** The better of two inks on a field. Asking for the contrast itself is safer than any limit on how bright the field may be. */
+export function moreReadable(field: string, one: string, other: string): string {
+  return contrast(field, one) >= contrast(field, other) ? one : other;
 }
 
-/** Darkens `hex` by `amount` (0-1 fraction of each channel). Used to derive
- * a hover state from a base accent color. */
-export function darken(hex: string, amount: number): string {
-  const rgb = parseHex(hex);
-  if (!rgb) return hex;
-  const factor = 1 - Math.min(1, Math.max(0, amount));
-  return rgbToHex(rgb.r * factor, rgb.g * factor, rgb.b * factor);
+/** Where a color stands on the wheel, in degrees as in OKLCH: red 30, green 140, blue 260. */
+export function hueOf(hex: string): number {
+  const [r, g, b] = linear(parseHex(hex) ?? { r: 0, g: 0, b: 0 });
+  const [l, m, s] = [
+    Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b),
+    Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b),
+    Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b),
+  ];
+  const degrees = (Math.atan2(0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s) * 180) / Math.PI;
+  return (degrees + 360) % 360;
 }

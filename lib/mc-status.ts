@@ -1,151 +1,96 @@
-import { status as pingJavaServer } from "minecraft-server-util";
+import { askForPlayers } from "@/lib/minecraft-ping";
+import { DEFAULT_PORT, resolveServer } from "@/lib/server-status-target";
+import type { ServerTarget } from "@/lib/validation/server-status";
 
 /**
- * Live Minecraft server status, per the `GET /api/status` route (and, for
- * arbitrary targets, `POST /api/server-status`).
- * `motd` is included for future use even though the current home
- * hero badge only renders online/offline + player count.
+ * Live status of Minecraft servers, for the visitors of the site.
+ *
+ * "unknown" is a state of its own: a site that can't check must never tell
+ * players that a running server is down.
  */
-export type McStatus = {
-  online: boolean;
-  players: number;
-  maxPlayers: number;
-  motd: string;
-};
-
-export const OFFLINE_STATUS: McStatus = { online: false, players: 0, maxPlayers: 0, motd: "" };
+export type McStatus = { state: "online" | "offline" | "unknown"; players: number; maxPlayers: number };
 
 export type PingFailureReason = "unreachable" | "timed-out" | "refused" | "bad-protocol-response" | "unknown";
+export type ServerStatusDiagnostic = { status: McStatus; failure: { reason: PingFailureReason; message: string } | null };
 
-export type PingFailure = {
-  reason: PingFailureReason;
-  message: string;
-};
+export const UNKNOWN_STATUS: McStatus = { state: "unknown", players: 0, maxPlayers: 0 };
 
-export type ServerStatusDiagnostic = {
-  status: McStatus;
-  failure: PingFailure | null;
-};
-
-// In-memory cache: single-process/SQLite-scale app, so a module-level
-// Map is enough to avoid hammering each Minecraft server with a full status
-// ping on every page load / client poll tick. Keyed by `host:port` so
-// multiple independently-configured targets (main server, optional "Dig"
-// server, etc. -- see components/blocks/server-status-block.tsx) each get
-// their own cache slot instead of sharing one.
 const CACHE_TTL_MS = 30_000;
 const PING_TIMEOUT_MS = 5_000;
 
-const cache = new Map<string, { value: McStatus; expiresAt: number }>();
-// Concurrent callers during a cache miss (for the same key) share one
-// in-flight ping instead of each firing their own request at the server.
-const inFlight = new Map<string, Promise<McStatus>>();
-
-type PingOptions = { enableSRV?: boolean };
-
-function cacheKey(host: string, port: number | undefined, options: PingOptions) {
-  return `${host}:${port}:${options.enableSRV === false ? "direct" : "srv"}`;
-}
-
-function classifyPingFailure(error: unknown): PingFailure {
-  const candidate = error as { code?: unknown; message?: unknown } | null;
-  const code = typeof candidate?.code === "string" ? candidate.code : "";
-  const message = (candidate?.message instanceof String ? candidate.message.toString() : typeof candidate?.message === "string" ? candidate.message : String(error)).slice(0, 500);
-  const normalized = message.toLowerCase();
-
-  if (code === "ETIMEDOUT" || normalized.includes("timed out") || normalized.includes("timeout")) {
-    return { reason: "timed-out", message };
-  }
-  if (code === "ECONNREFUSED" || normalized.includes("connection refused")) {
-    return { reason: "refused", message };
-  }
-  if (["ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH"].includes(code)) {
-    return { reason: "unreachable", message };
-  }
-  if (normalized.includes("expected server") || normalized.includes("packet") || normalized.includes("json")) {
-    return { reason: "bad-protocol-response", message };
-  }
-  return { reason: "unknown", message };
-}
-
-async function pingServerWithDiagnostic(
-  host: string,
-  port: number | undefined,
-  options: PingOptions = {},
-): Promise<ServerStatusDiagnostic> {
-  try {
-    const response = await pingJavaServer(host, port, {
-      timeout: PING_TIMEOUT_MS,
-      enableSRV: options.enableSRV ?? true,
-    });
-
-    return {
-      status: {
-        online: true,
-        players: response.players.online,
-        maxPlayers: response.players.max,
-        motd: response.motd.clean,
-      },
-      failure: null,
-    };
-  } catch (error) {
-    // Timeouts, DNS failures, connection refused, etc. all land here --
-    // never let a ping failure propagate and crash the route/page.
-    console.error(`Minecraft server ping failed for ${host}:${port ?? "(default)"}:`, error);
-    return { status: OFFLINE_STATUS, failure: classifyPingFailure(error) };
-  }
-}
-
-async function pingServer(host: string, port: number | undefined, options: PingOptions): Promise<McStatus> {
-  return (await pingServerWithDiagnostic(host, port, options)).status;
-}
-
-/**
- * Returns the live Minecraft-Java-protocol status for an arbitrary
- * `{host, port}` target, served from an in-memory cache (per-target, keyed
- * by `host:port`) for up to `CACHE_TTL_MS`. Never throws -- a failed ping
- * resolves to an "offline" status rather than rejecting.
- */
-export async function getServerStatusFor(target: { host: string; port?: number }, options: PingOptions = {}): Promise<McStatus> {
-  const key = cacheKey(target.host, target.port, options);
-  const now = Date.now();
-  const cached = cache.get(key);
-  if (cached && cached.expiresAt > now) {
-    return cached.value;
-  }
-
-  let pending = inFlight.get(key);
-  if (!pending) {
-    pending = pingServer(target.host, target.port, options).finally(() => {
-      inFlight.delete(key);
-    });
-    inFlight.set(key, pending);
-  }
-
-  const value = await pending;
-  cache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
-  return value;
-}
-
-/** Performs one uncached Java status ping for the admin connection tester. */
-export async function testServerStatusFor(target: { host: string; port: number }): Promise<ServerStatusDiagnostic> {
-  return pingServerWithDiagnostic(target.host, target.port);
-}
-
-/**
- * Convenience wrapper around `getServerStatusFor` for the original
- * single-server, env-var-configured target (`MC_SERVER_HOST`/
- * `MC_SERVER_PORT`) -- keeps `app/api/status/route.ts` (and the Hero
- * block's `LiveStatusBadge`) unchanged.
- */
-export async function getServerStatus(): Promise<McStatus> {
+/** The configured server of this site (`MC_SERVER_HOST`, `MC_SERVER_PORT`), or null. */
+export function configuredServer(): ServerTarget | null {
   const host = process.env.MC_SERVER_HOST;
-  const port = process.env.MC_SERVER_PORT ? Number(process.env.MC_SERVER_PORT) : undefined;
+  return host ? { host, port: Number(process.env.MC_SERVER_PORT) || DEFAULT_PORT } : null;
+}
 
-  if (!host) {
-    console.error("MC_SERVER_HOST is not set; reporting the server as offline.");
-    return OFFLINE_STATUS;
+/**
+ * What a failed ping says about a server. It is down if its machine refuses or
+ * doesn't react. A missing network on this side, or another program behind that
+ * port, says nothing about it.
+ */
+const FAILURES: { codes: unknown[]; reason: PingFailureReason; state: McStatus["state"] }[] = [
+  { codes: ["ECONNREFUSED", "ECONNRESET", "EPIPE"], reason: "refused", state: "offline" },
+  { codes: ["ETIMEDOUT"], reason: "timed-out", state: "offline" },
+  { codes: ["EHOSTUNREACH"], reason: "unreachable", state: "offline" },
+  { codes: ["ENETUNREACH"], reason: "unreachable", state: "unknown" },
+  { codes: ["EBADMSG"], reason: "bad-protocol-response", state: "unknown" },
+];
+
+function failureOf(error: unknown) {
+  // One error for each address of the server. The first line above that fits any of them counts.
+  const errors: { code?: unknown; message?: unknown }[] = error instanceof AggregateError ? error.errors : [error];
+  const { reason, state } = FAILURES.find(({ codes }) => errors.some(({ code }) => codes.includes(code))) ?? { reason: "unknown" as const, state: "unknown" as const };
+  return { reason, state, message: errors.map(({ message }) => message).join("; ").slice(0, 500) };
+}
+
+/** Asks a server directly. Never throws. About `publicOnly`, see lib/server-status-target.ts. */
+export async function pingServer(target: ServerTarget, options: { publicOnly: boolean }): Promise<ServerStatusDiagnostic> {
+  const server = await resolveServer(target, options);
+  if (!server) return { status: UNKNOWN_STATUS, failure: { reason: "unreachable", message: "This address can't be found, or it isn't reachable from the internet." } };
+  try {
+    const { online, max } = await askForPlayers(server, AbortSignal.timeout(PING_TIMEOUT_MS));
+    return { status: { state: "online", players: online, maxPlayers: max }, failure: null };
+  } catch (error) {
+    const { reason, state, message } = failureOf(error);
+    return { status: { ...UNKNOWN_STATUS, state: server.certain ? state : "unknown" }, failure: { reason, message } };
   }
+}
 
-  return getServerStatusFor({ host, port });
+// One process serves the whole site, so its memory is enough to keep every
+// visitor's request from becoming a ping of its own. Requests that arrive
+// while a ping is under way wait for the same answer.
+const cache = new Map<string, { answer: Promise<McStatus>; expiresAt: number }>();
+
+/** What this site's own server answered last, for the first look at a page. */
+let lastOwnAnswer: { status: McStatus; at: number } | null = null;
+const LAST_ANSWER_COUNTS_MS = 5 * 60_000;
+
+/** Never waits: a page must not take five seconds because a server doesn't answer. */
+export function lastKnownStatus(): McStatus | null {
+  return lastOwnAnswer && Date.now() - lastOwnAnswer.at < LAST_ANSWER_COUNTS_MS ? lastOwnAnswer.status : null;
+}
+
+/** The state of the server this site belongs to. */
+export async function getOwnServerStatus(): Promise<McStatus> {
+  const server = configuredServer();
+  if (!server) return UNKNOWN_STATUS;
+  const status = await getServerStatus(server, { publicOnly: false });
+  lastOwnAnswer = { status, at: Date.now() };
+  return status;
+}
+
+export function getServerStatus(target: ServerTarget, options: { publicOnly: boolean }): Promise<McStatus> {
+  const now = Date.now();
+  const key = JSON.stringify([target.host, target.port, options.publicOnly]);
+  const known = cache.get(key);
+  if (known && known.expiresAt > now) return known.answer;
+
+  for (const [oldKey, { expiresAt }] of cache) if (expiresAt <= now) cache.delete(oldKey);
+  const answer = pingServer(target, options).then(({ status, failure }) => {
+    if (failure) console.warn(`The Minecraft server at ${target.host}:${target.port} is shown as ${status.state}: ${failure.message}`);
+    return status;
+  });
+  cache.set(key, { answer, expiresAt: now + CACHE_TTL_MS });
+  return answer;
 }

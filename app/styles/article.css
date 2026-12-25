@@ -1,0 +1,502 @@
+/*
+ * An article: contents on the left, the text in the middle, the facts on the
+ * right. The columns of the contents and the facts stay free where an article
+ * has none, so the text of every article stands in the same place.
+ */
+.article {
+  margin-top: calc(var(--gap) * 0.72);
+
+  /* The drawing on a cover stands 2.75rem over its edge. The line of the contents must not touch it. */
+  @media (width >= 48rem) {
+    .cover:has(.cover__plate) + & {
+      margin-top: max(calc(var(--gap) * 0.72), 4.5rem);
+    }
+  }
+
+  > .wrap {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    column-gap: var(--col);
+  }
+
+  & + & {
+    margin-top: var(--gap);
+  }
+}
+
+.article__contents {
+  grid-area: 1 / 1 / auto / span 3;
+}
+
+.article__text {
+  grid-area: 1 / 4 / auto / span 6;
+  min-width: 0;
+}
+
+.article__side {
+  grid-area: 1 / 10 / auto / -1;
+}
+
+/* Contents to unfold, where they would push the text off the first screen. */
+.article__fold {
+  display: none;
+}
+
+/* Three columns would leave the facts too little room: the contents go on top. */
+@media (width < 72rem) {
+  .article__contents {
+    grid-area: 1 / 1 / auto / -1;
+    margin-bottom: 2.25rem;
+  }
+
+  .article__text {
+    grid-area: 2 / 1 / auto / span 8;
+  }
+
+  .article__side {
+    grid-area: 2 / 9 / auto / -1;
+  }
+}
+
+/* One below the other, in the order they have in the page: facts, contents, text. */
+@media (width < 48rem) {
+  .article > .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 2.25rem;
+  }
+
+  .article__contents {
+    margin: 0;
+
+    > .toc {
+      display: none;
+    }
+  }
+
+  .article__fold {
+    display: block;
+  }
+}
+
+/*
+ * Blocks beside the text of an article belong to it: they give up their own
+ * place on the page and stand in its column.
+ */
+.article .section {
+  margin-top: 0;
+
+  > .wrap {
+    display: block;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+}
+
+.article :is(.article__text, .article__side) > * + * {
+  margin-top: 2.25rem;
+
+  &:has(> .wrap .prose > :is(h1, h2):first-child),
+  &:is(.prose):has(> :is(h1, h2):first-child) {
+    margin-top: 3.5rem;
+  }
+}
+
+/* Whatever else is on the page of an article keeps to the column of its text. */
+@media (width >= 72rem) {
+  main:has(> .article) {
+    .section__margin {
+      grid-column: 1 / span 3;
+    }
+
+    .section__content {
+      grid-column: 4 / -1;
+    }
+  }
+}
+
+@media (48rem <= width < 72rem) {
+  main:has(> .article) .section--flow .section__content {
+    grid-column: 1 / span 8;
+  }
+}
+
+/* Contents: links to places on the same page. */
+.toc {
+  ol ol a {
+    padding-left: 1.125rem;
+    color: var(--muted);
+  }
+
+  ol ol ol a {
+    padding-left: 2.25rem;
+  }
+
+  a {
+    position: relative;
+    display: block;
+    /* Room for the mark and the heavier letters, or an entry would wrap anew while somebody reads. */
+    padding: 0.4375rem 1.75rem 0.4375rem 0;
+    line-height: 1.35;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+
+    @media (pointer: coarse) {
+      padding-block: 0.6875rem;
+    }
+
+    &:hover {
+      text-decoration: underline 2px;
+      text-underline-offset: 0.2em;
+    }
+  }
+
+  /* The painted mark of the trail: here you are. */
+  a[aria-current] {
+    padding-right: 0;
+    color: var(--foreground);
+    font-weight: 680;
+
+    &::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0.5625rem;
+      width: 0.4375rem;
+      height: 1.0625rem;
+      background: var(--blaze);
+
+      @media (pointer: coarse) {
+        top: 0.8125rem;
+      }
+
+      @media (forced-colors: active) {
+        background: CanvasText;
+      }
+    }
+  }
+
+  > ol > li > a[aria-current] {
+    padding-left: 1.125rem;
+  }
+}
+
+.article__contents > .toc {
+  border-top: var(--pen) solid var(--line);
+  padding-top: 0.75rem;
+
+  h2 {
+    font-size: var(--text-lg);
+  }
+
+  > ol {
+    margin-top: 0.5rem;
+  }
+
+  @media (width >= 72rem) {
+    position: sticky;
+    top: 6.25rem;
+    max-height: calc(100dvh - 7.5rem);
+    overflow-y: auto;
+  }
+
+  @media (width < 72rem) {
+    > ol {
+      columns: 2;
+      column-gap: var(--col);
+    }
+  }
+}
+
+/* On their own, not in an article. */
+.toc--wide > ol {
+  columns: 2;
+  column-gap: var(--col);
+
+  @media (width < 48rem) {
+    columns: 1;
+  }
+}
+
+.toc > ol > li {
+  break-inside: avoid;
+}
+
+/* The facts: a drawing, a name, and pairs of a word and what is to say about it. */
+.facts {
+  container-type: inline-size;
+  max-width: 20rem;
+  border: var(--pen) solid var(--line);
+  background: var(--background);
+
+  h2 {
+    padding: 0.875rem 1rem 0.625rem;
+    font-size: 1.3125rem;
+  }
+
+  dl {
+    padding: 0 1rem 0.5rem;
+
+    > div {
+      display: grid;
+      grid-template-columns: 6rem minmax(0, 1fr);
+      gap: 0 0.75rem;
+      padding: 0.5rem 0;
+      border-top: var(--pen-thin) solid var(--joint);
+      font-size: 0.9688rem;
+      line-height: 1.4;
+
+      @container (width < 15rem) {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    /* A command is hard to read in pieces: where there is little room, the words beside it take only as much as they need. */
+    @container (15rem <= width < 20rem) {
+      &:has(code) {
+        display: grid;
+        grid-template-columns: fit-content(5.5rem) minmax(0, 1fr);
+        column-gap: 0.5rem;
+
+        > div {
+          grid-column: 1 / -1;
+          grid-template-columns: subgrid;
+          column-gap: inherit;
+        }
+      }
+    }
+  }
+
+  dt {
+    color: var(--muted);
+  }
+
+  dd {
+    font-weight: 550;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+
+  @media (width < 48rem) {
+    max-width: none;
+  }
+}
+
+.facts__picture {
+  border-bottom: var(--pen-thin) solid var(--joint);
+  background: var(--surface);
+
+  > .plate-frame {
+    margin-inline: auto;
+    padding: 1rem 1.25rem 0.75rem;
+
+    @media (width < 48rem) {
+      max-width: 15.5rem;
+    }
+  }
+
+  /* An uploaded picture fills the top of the box. */
+  > img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+  }
+}
+
+/* On to the article before this one, and to the one after it. */
+.neighbors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--col);
+  margin-top: var(--gap);
+  border-top: var(--pen) solid var(--line);
+
+  @media (width < 48rem) {
+    column-gap: 1rem;
+  }
+
+  /* The first and the last article have only one, and its title may take the whole line. */
+  > :only-child {
+    grid-column: 1 / -1;
+  }
+
+  a {
+    padding: 1.25rem 0 0.5rem;
+    text-decoration: none;
+  }
+
+  small {
+    display: block;
+    color: var(--muted);
+    font-size: var(--text-sm);
+  }
+
+  strong {
+    font: 760 var(--text-xl) / 1.2 var(--font-display);
+    letter-spacing: -0.012em;
+
+    @media (width < 48rem) {
+      font-size: var(--text-lg);
+    }
+  }
+
+  a:hover strong {
+    text-decoration: underline 3px;
+    text-underline-offset: 0.16em;
+  }
+}
+
+.neighbors__after {
+  grid-column: 2;
+  text-align: right;
+}
+
+/*
+ * On paper: black text on white, one column. The header, the footer, the way
+ * to other pages and everything to press stay on the screen.
+ */
+@media print {
+  /* Black on white, in whatever theme somebody reads. The themes stand outside of all layers (app/globals.css), so it takes !important to reach them. */
+  :root {
+    color-scheme: light !important;
+    --day: 100% !important;
+    --background: #fff !important;
+    --surface: #fff !important;
+    --surface-2: #fff !important;
+    --foreground: #000 !important;
+    --muted: #000 !important;
+    --primary: #000 !important;
+    --accent: #fff !important;
+    --accent-foreground: #000 !important;
+    --line: #000 !important;
+    --border: #999 !important;
+    --border-strong: #555 !important;
+    --joint: #999 !important;
+    /* The sheet has margins of its own. Only the numbers of long lists need some room on the left. */
+    --gutter: 1rem;
+    --gap: 2rem;
+  }
+
+  [class*="tone-"] {
+    --tone: #fff;
+    --tone-ink: #000;
+  }
+
+  @page {
+    margin: 1.65cm;
+  }
+
+  html {
+    font-size: 10pt;
+  }
+
+  /* What leads somewhere else or only works on a screen. */
+  .skip,
+  .bar,
+  .note-bar,
+  .cover :is(nav, .cover__plate),
+  .cover nav + p::before,
+  .key,
+  .article__contents,
+  .neighbors,
+  .dispatch-filter,
+  .btn,
+  .go,
+  .ending,
+  .foot {
+    display: none !important;
+  }
+
+  .cover__text,
+  .cover__text:only-child {
+    grid-column: 1 / -1;
+    padding-block: 0;
+  }
+
+  .step__number {
+    border: var(--pen) solid;
+    background: none;
+    color: inherit;
+  }
+
+  /* Browsers leave out what is painted behind the text, and an empty dot looks like a box to tick. */
+  .blaze,
+  .tag::before {
+    print-color-adjust: exact;
+  }
+
+  /* Without its patch of color, the room around a command looks like a mistake. */
+  code {
+    padding-inline: 0;
+  }
+
+  /* Without the drawings, their column would stay empty. */
+  .entries,
+  .entry {
+    display: block;
+    border-top: 0;
+  }
+
+  .signs::before {
+    content: none;
+  }
+
+  /* Its line could stay behind at the end of a sheet. */
+  .section > .wrap {
+    padding-top: 0;
+    border-top: 0 !important;
+  }
+
+  /* In a grid a heading can stay behind on the sheet before its content. */
+  :is(.article, .section) > .wrap {
+    display: block;
+  }
+
+  .section__margin {
+    margin-bottom: 1rem;
+  }
+
+  .rules {
+    row-gap: 1rem;
+  }
+
+  .article .prose > :is(h1, h2) {
+    margin-top: 2rem;
+  }
+
+  /* The facts stand beside the first lines, as in a printed encyclopedia. */
+  .article__side {
+    float: right;
+    width: 15rem;
+    margin: 0 0 1rem 1.5rem;
+  }
+
+  .prose {
+    font-size: 1rem;
+  }
+
+  :is(h1, h2, h3, h4, h5, h6, .section__margin) {
+    break-after: avoid;
+  }
+
+  :is(.callout, .facts, .picture, tr, li, blockquote) {
+    break-inside: avoid;
+  }
+
+  /* Nobody can open a question or scroll on paper. */
+  .fold::details-content {
+    content-visibility: visible;
+  }
+
+  .code pre {
+    white-space: pre-wrap;
+  }
+
+  /* An address helps where a link leads out of this site and doesn't show it already. */
+  :is(.prose, .facts, .callout, .fold, .table-frame) a[href^="http"]:not(.address)::after {
+    content: " (" attr(href) ")";
+    font-size: 0.85em;
+    overflow-wrap: anywhere;
+  }
+}

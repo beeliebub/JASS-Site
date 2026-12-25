@@ -56,6 +56,10 @@ and a proposal that undoes one of these is a regression:
   fetch the definition once.
 - Field `config` JSON is parsed **once** into the client-facing shape, not re-parsed per render pass.
 - `Date` values are converted to ISO strings once at the boundary.
+- Visitors get finished HTML. `components/blocks/block-view.tsx` runs on the server; the editors and all
+  admin code are loaded only in edit mode, and `eslint.config.mjs` refuses imports that would change
+  that. A public page takes about 150 KB of scripts and 25 KB of styles, compressed: a change that adds
+  noticeably to it needs a reason.
 
 ## Critical Indicators
 
@@ -65,7 +69,7 @@ and a proposal that undoes one of these is a regression:
 | Query inside a loop/map | Never | Hoist to a single batched query |
 | Outbound network in a render path | Never without a timeout and a failure path | Move behind a route handler the client calls, or cache it |
 | In-memory map (`lib/rate-limit.ts` style) | Bounded, or evicting | Confirm entries expire; flag any new unbounded one |
-| Stored uploads | Explicitly retained or deliberately deleted | Resource packs remain hosted until an admin deletes the row; content-addressed bytes are not automatically pruned |
+| Stored uploads | Explicitly retained or deliberately deleted | Pictures and resource packs stay until an admin deletes them, and nothing prunes them by itself; the file goes with its row (`lib/audit-entities.ts`) |
 | Client component | Renders interactivity | Move to a server component if it does not |
 
 ## Analysis Approach
@@ -77,9 +81,9 @@ and a proposal that undoes one of these is a regression:
 3. **Follow the data size.** A full-table read is fine at this project's scale when it is derived once
    (image usage scans every block's `data` deliberately, so a new block type embedding an image needs
    no special-casing) — but flag a *new* full scan added to a per-request path.
-4. **Confirm before optimizing.** The measurable checks available here are the route/bundle table
-   printed by `npm run build` and a manual timing pass against `npm run dev`. Recommend those rather
-   than asserting a speedup you have not observed.
+4. **Confirm before optimizing.** The measurable checks available here are what the browser downloads
+   from a production build (`npm run build`, `npm run start`; the build itself prints no sizes) and a
+   manual timing pass against it. Recommend those rather than asserting a speedup you have not observed.
 
 ## Anti-Patterns To Flag
 
@@ -94,7 +98,7 @@ const byBlockId = groupBy(rows, (r) => r.blockId);
 
 ```ts
 // BAD: outbound call inside a page render, no timeout — a slow host stalls the page
-const status = await pingServer(host, port);
+const status = await pingServer(target, options);
 
 // GOOD: render the shell, let the client fetch it from a route handler that owns the timeout
 ```

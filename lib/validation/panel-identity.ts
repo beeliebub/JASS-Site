@@ -1,9 +1,9 @@
 import { z } from "zod";
 
 /**
- * The panel daemon generates these ids itself (it is the website's own
- * cuid primary key), so the pattern only needs to reject garbage, not
- * accommodate a second id format.
+ * The ids are those of this site's accounts: the panel has them from
+ * /api/panel/session and /api/panel/accounts. The pattern only has to keep
+ * garbage out.
  */
 export const panelIdentityRequestSchema = z
   .object({ userId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) })

@@ -1,19 +1,10 @@
-import { prisma } from "@/lib/prisma";
-import { badRequest } from "@/lib/api-response";
+import type { Prisma } from "@/app/generated/prisma/client";
+import { refuse } from "@/lib/audit-entities";
 
-/**
- * Every `tagIds` entry a post-create/update request sends must resolve to a
- * real `Tag` row -- same defensive posture as `requireOwningBlock` in
- * lib/block-ownership.ts (never trust a client-supplied id at face value).
- * Returns either an error Response to return as-is, or `{ ok: true }` to
- * proceed.
- */
-export async function requireValidTagIds(tagIds: string[]) {
-  const found = await prisma.tag.findMany({ where: { id: { in: tagIds } }, select: { id: true } });
-  const foundIds = new Set(found.map((tag) => tag.id));
-  const missing = tagIds.filter((id) => !foundIds.has(id));
-  if (missing.length > 0) {
-    return { ok: false as const, response: badRequest(`Unknown tag id(s): ${missing.join(", ")}`) };
-  }
-  return { ok: true as const };
+/** The tags with these ids, for connecting them to a post. An id that belongs
+ * to no tag means that somebody has deleted it since the form was opened. */
+export async function requireTags(tx: Prisma.TransactionClient, ids: string[]): Promise<{ id: string }[]> {
+  const tags = await tx.tag.findMany({ where: { id: { in: ids } }, select: { id: true } });
+  if (tags.length !== new Set(ids).size) refuse("One of the chosen tags no longer exists. Reload the page and choose again.");
+  return tags;
 }

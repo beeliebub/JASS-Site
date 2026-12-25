@@ -1,0 +1,263 @@
+/* Tables, wherever they are: a block, in a text, or in an admin's own HTML. At the end the editor for them. */
+
+/* Between two lines, without any that run down. */
+:is(.table-frame, .prose) {
+  table {
+    width: 100%;
+    border-block: var(--pen) solid var(--line);
+    border-collapse: collapse;
+    font-size: 1.0313rem;
+    line-height: 1.4;
+  }
+
+  th,
+  td {
+    padding: 0.6875rem 1.25rem 0.6875rem 0;
+    text-align: left;
+    vertical-align: top;
+
+    @media (width < 48rem) {
+      padding-right: 0.875rem;
+    }
+
+    &:last-child {
+      padding-right: 0;
+    }
+
+    &:is([align="right"], [style*="right"]) {
+      text-align: right;
+    }
+
+    &:is([align="center"], [style*="center"]) {
+      text-align: center;
+    }
+  }
+
+  /* As high as its row, for fingers. */
+  td a {
+    @media (pointer: coarse) {
+      padding-block: 0.6875rem;
+    }
+  }
+
+  thead :is(th, td) {
+    border-bottom: var(--pen) solid var(--line);
+    font-weight: 700;
+    vertical-align: bottom;
+  }
+
+  tbody th {
+    font-weight: 620;
+  }
+
+  tbody tr + tr > * {
+    border-top: var(--pen-thin) solid var(--joint);
+  }
+}
+
+/* A table scrolls in a frame of its own, never the page. */
+.table-frame {
+  container-type: inline-size;
+  /* Holds the hidden words for screen readers, which would otherwise make the whole page as wide as the table. */
+  position: relative;
+  display: grid;
+  overflow-x: auto;
+
+  > table,
+  &::after {
+    grid-area: 1 / 1;
+  }
+
+  caption {
+    max-width: none;
+    caption-side: bottom;
+
+    /* Stays in view while the table scrolls. */
+    > span {
+      position: sticky;
+      left: 0;
+      display: inline-block;
+      max-width: min(100cqi, 36em);
+    }
+  }
+
+  /* Longer texts are not squeezed into lines of one word. */
+  :is(th, td):not(.whole, :empty) {
+    min-width: 6rem;
+    white-space: pre-line;
+  }
+
+  /* With few columns everything may wrap on the smallest screens: a table that just fits is easier to read than one that scrolls a little. */
+  @container (width < 20rem) {
+    table:not(:has(:nth-child(5):is(th, td))) .whole {
+      white-space: normal;
+    }
+  }
+
+  /* A piece of trail at the edge says that a wide table goes on. At its end it is gone. */
+  &::after {
+    content: "";
+    position: sticky;
+    right: 0;
+    justify-self: end;
+    border-right: 3px dashed var(--line);
+    visibility: hidden;
+    animation: goes-on linear;
+    animation-timeline: scroll(nearest inline);
+  }
+}
+
+@keyframes goes-on {
+  0%,
+  99% {
+    visibility: visible;
+  }
+}
+
+/* One in an admin's HTML has no frame, so it is its own. */
+.prose > table {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* Nobody can scroll on paper: every column has to fit, and many of them take smaller letters. */
+@media print {
+  .table-frame,
+  .prose > table {
+    display: block;
+    overflow: visible;
+
+    &::after {
+      content: none;
+    }
+  }
+
+  :is(.table-frame, .prose) {
+    .whole:has(code) {
+      white-space: normal;
+    }
+
+    table:has(th:nth-child(6)) {
+      font-size: 0.8125rem;
+
+      :is(th, td) {
+        min-width: 0;
+        padding: 0.375rem 0.5rem 0.375rem 0;
+        white-space: normal;
+      }
+
+      code {
+        overflow-wrap: break-word;
+      }
+    }
+
+    table:has(th:nth-child(10)) {
+      font-size: 0.625rem;
+    }
+  }
+}
+
+/* --- Edit mode: a table with a field in every cell --- */
+
+.table-edit {
+  /* Room for the outline of a field. */
+  .table-frame :is(th, td) {
+    padding: 0.875rem 1.25rem 0.875rem 0.375rem;
+  }
+
+  :is([data-cell], [scope="col"]) {
+    min-width: 8rem;
+  }
+
+  caption > span {
+    padding: 0.25rem 0.375rem 0.375rem;
+  }
+
+  /* The buttons of a row stay in reach however wide the table is. */
+  td:last-child {
+    position: sticky;
+    right: 0;
+    background: var(--background);
+  }
+
+  .item-settings {
+    margin: 0;
+  }
+}
+
+.table-edit__buttons {
+  display: flex;
+  gap: 0.25rem;
+
+  > .btn {
+    flex: none;
+    min-width: 2.25rem;
+
+    @media (pointer: coarse) {
+      min-width: 2.75rem;
+    }
+  }
+
+  th > & {
+    margin-top: 0.875rem;
+  }
+}
+
+/* On a phone every row is a card, and every cell says to which column it belongs. The first card holds the headings. */
+@media (width < 48rem) {
+  .table-edit {
+    :is(thead, tbody) {
+      display: block;
+    }
+
+    .table-frame table {
+      display: flex;
+      flex-direction: column;
+      border: 0;
+    }
+
+    caption {
+      order: 1;
+    }
+
+    tr {
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      margin-bottom: 1rem;
+      padding: 1rem;
+      border: var(--pen-thin) solid var(--border-strong);
+    }
+
+    .table-frame :is(th, td) {
+      display: block;
+      padding: 0;
+      border: 0;
+    }
+
+    [data-heading]::before {
+      content: attr(data-heading);
+      display: block;
+      margin-bottom: 0.5rem;
+      color: var(--muted);
+      font-size: var(--text-sm);
+      font-weight: 400;
+    }
+
+    .table-frame thead td {
+      display: none;
+    }
+
+    tbody td:last-child {
+      position: static;
+      order: -1;
+    }
+
+    tbody .table-edit__buttons {
+      justify-content: flex-end;
+    }
+  }
+}

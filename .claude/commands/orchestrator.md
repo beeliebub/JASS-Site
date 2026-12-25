@@ -9,11 +9,11 @@ argument-hint: [description of the feature, fix, or refactor to build]
 
 You are coordinating a multi-phase workflow for this project: **JASS**, the website for a Minecraft
 server — Next.js 16 (App Router, TypeScript), Tailwind v4, Prisma 7 on SQLite with an explicit driver
-adapter, Auth.js v5, Zod v4. No DI framework, no test runner installed. Content is admin-authored
-through a block-based page builder (`Page` → `Block` → the registry in
-`components/blocks/registry.tsx`), and every mutation goes through a route under `app/api/**` that
-validates with Zod, gates on `lib/auth-guard.ts`, writes an audit-log entry, and revalidates the
-affected path.
+adapter, Auth.js v5, Zod v4. No DI framework, only a few targeted tests. Content is admin-authored
+through a block-based page builder (`Page` → `Block` → a view for visitors and an editor for admins),
+and every mutation goes through a route under `app/api/**` that gates on `lib/auth-guard.ts`, validates
+with Zod, and changes the database through `lib/change-response.ts`: one transaction with an audit-log
+entry that can be taken back.
 
 You do the actual reading/writing of code yourself in the phases that call for it; specialized
 subagents (via the `Agent` tool) handle exploration, design review, and independent-perspective
@@ -155,29 +155,28 @@ Implement the approved design yourself, directly:
 
 - Follow the conventions Phase 1 identified. Don't invent a new pattern when an existing module
   already owns this responsibility — `lib/api-response.ts` owns the JSON envelope, `lib/auth-guard.ts`
-  owns the role gates, `lib/audit-log.ts` owns snapshots and undo, `lib/validation/**` owns every
-  request schema, `lib/uploads.ts` owns every filesystem path.
+  owns the role gates, `lib/change-response.ts` owns the transaction and its answer, `lib/audit-log.ts`
+  owns snapshots, `lib/audit-entities.ts` owns putting back and removing, `lib/ordering.ts` owns
+  positions, `lib/validation/**` owns every request schema, `lib/uploads.ts` owns every filesystem path.
 - **Every mutating route handler follows the established shape**: `requireAdmin()` (or
-  `requireOwner()`), then `requireEditingEnabled()` where site-editing applies, then JSON parse guard,
-  then Zod `safeParse`, then the Prisma write inside `$transaction` alongside `recordAuditLog(...)`
-  using the matching `*Snapshot` helper, then `revalidatePath(...)`, then `apiSuccess(...)`. Diverge
-  only where an existing route deliberately does (e.g. `/api/users/**` is OWNER-gated and
-  intentionally *not* behind the editing lock, so account management stays available while editing is
-  locked) — and say so in the summary when you do.
-- **Validate on write and on read.** Persisted `Block.data` is JSON-as-string; the render path
-  re-validates it and falls back to a safe default rather than crashing a visitor's page. New
-  persisted shapes get the same treatment.
+  `requireOwner()`), then `requireEditingEnabled()` where site-editing applies, then
+  `readBody(req, schema)`, then `changeResponse(...)` with every read and write inside it and a
+  `recordAuditLog(...)` using the matching `*Snapshot` helper. Diverge only where an existing route
+  deliberately does (e.g. `/api/users/**` is OWNER-gated and intentionally *not* behind the editing lock,
+  so account management stays available while editing is locked) — and say so in the summary when you do.
+- **Validate on write, repair on read.** Persisted `Block.data` is JSON-as-string; `lib/block-data.ts`
+  fits it to its type, field by field, rather than crashing a visitor's page. New persisted shapes get
+  the same treatment.
 - **Respect the server/client boundary.** Anything importing `lib/prisma.ts` (directly or through
   `lib/content.ts`, `lib/site-settings.ts`, `lib/uploads.ts`) is server-only; pulling it into a module
   a client component imports drags `better-sqlite3` into the client bundle and breaks the build. That
-  is why `lib/routes.ts` exists separately from `lib/content.ts`, and why `lib/validation/nav-items.ts`
-  is split out of `lib/validation/pages.ts`.
-- **Adding a block type touches a fixed set of places.** `BLOCK_TYPES`, `blockTypeLabels`, the
-  `*DataSchema`, `blockDataSchemas`, and the `blockCreateSchema` discriminated union in
-  `lib/validation/pages.ts`; `blockComponents` and `defaultBlockData` in
-  `components/blocks/registry.tsx`; the prefetch in `components/pages/page-renderer.tsx` if it needs
-  reference data. Most of those maps are `Record<BlockType, …>` and the compiler catches a miss — the
-  **discriminated union is not**, so a forgotten member there compiles cleanly and fails at runtime.
+  is why `lib/routes.ts` exists separately from `lib/content.ts`, and `lib/audit-entity-types.ts` from
+  `lib/audit-log.ts`.
+- **Adding a block type touches a fixed set of places.** `lib/block-types.ts`, `blockDataSchemas`,
+  `defaultBlockData`, a view, an editor; the prefetch in `components/pages/page-renderer.tsx` if it needs
+  rows from other tables. The compiler catches a miss in all of these. It does not remind you of the wiki
+  entrance, where a type stays closed to assistants until `lib/validation/wiki.ts` lists it. The full
+  checklist is in the `jass-stack-pro` skill.
 - Keep components and modules to a single responsibility; split a growing file by responsibility
   (route handler / data module / presentational component / admin editor) as you go.
 - No comment or JSDoc may attribute itself to a review, an agent, or a `PLAN.md` phase — state the
@@ -202,10 +201,11 @@ npm run build     # only when the change could affect the build graph, RSC bound
 
 - Typecheck and lint are the cheap gates — run them on every implementation pass.
 - `npm run build` is the expensive gate. Run it when the change touches route files, the
-  server/client boundary, `next.config.ts`, or anything that could break static generation. Skip it
-  for a change confined to logic inside an already-building module, and say so in the summary.
-- **There is no test runner installed in this project.** Do not invent `npm test`. When a change
-  deserves executable verification beyond typecheck, the options are a scratch script run through
+  server/client boundary, or `next.config.ts`. Skip it for a change confined to logic inside an
+  already-building module, and say so in the summary.
+- `npm test` (vitest) covers only security gates and data-integrity invariants: run it when the change
+  touches one, and see "Testing" in `CLAUDE.md` before adding a test. When another change deserves
+  executable verification beyond typecheck, the options are a scratch script run through
   `node --no-turbofan -r tsx/cjs <path>` (deleted before you finish) or a manual pass against
   `npm run dev` — say which one you used.
 - If a build or typecheck failure isn't a one-line typo, dispatch `build-error-resolver` with the
@@ -219,9 +219,10 @@ npm run build     # only when the change could affect the build graph, RSC bound
 
 ## Phase 4.5 — Production-Safety Pass (mandatory when the change touches deploy surface)
 
-The live site is a **different SQLite database on a VPS**, updated by pulling this repo and running
-`prisma migrate deploy` + `npm run db:seed -- --pages-only`. There is no staging environment, so this
-is a careful reading pass over the diff — `git diff` the change and read the migration SQL and seed
+The live site is a **different SQLite database on a VPS**, updated by running `./setup.sh` there. Every
+start of its container applies missing migrations, to a copy that then takes the database's place, and
+runs the seed (`scripts/container-start.sh`), with nobody watching. There is no staging environment, so
+this is a careful reading pass over the diff — `git diff` the change and read the migration SQL and seed
 changes by hand. A change that only works against this machine's `prisma/dev.db` is not done.
 
 Two real deploys have already been broken by exactly this gap, and both failure modes are the
@@ -230,8 +231,8 @@ checklist below, not hypotheticals:
 - A backfill `UPDATE` in a migration used `Block.id` values copied from this dev database; those ids
   exist nowhere else, so `migrate deploy` failed with a foreign-key error on the server (commit
   `ac831b6`, since fixed by keying the subquery on `Page.slug` + `Block.type`).
-- New rows added to `seedStaticRoutePages()` never reached production because redeploys only ran
-  `migrate deploy` and skipped the seed step (see `docs/DEPLOYMENT.md`).
+- New rows in the seed never reached production because redeploys only ran `migrate deploy` and skipped
+  the seed step. The container now does both on every start.
 
 Run the full checklist from `CLAUDE.md`:
 
@@ -239,9 +240,9 @@ Run the full checklist from `CLAUDE.md`:
       stable schema-level identifiers (unique slugs, type strings, existing foreign keys) — never a
       literal id, count, or value read off `prisma/dev.db`. Scan the generated SQL for anything that
       looks like a cuid before calling it done.
-- [ ] **`prisma/seed.ts` changes stay idempotent.** Every write is an upsert, or an insert gated on
-      proving the row doesn't exist yet. Anything added outside the guarded `seedPagesAndNav()`
-      bootstrap will run against a live database that already has real content.
+- [ ] **`prisma/seed.ts` never changes what is there.** `createStarterContent()` only fills an empty
+      database. Everything outside of it runs on every start against a live database with real content:
+      it may add a missing row, and nothing else.
 - [ ] **New/changed env vars documented** in both `.env.example` and the table in
       `docs/DEPLOYMENT.md` — not just read via `process.env` somewhere.
 - [ ] **New Docker/deploy dependencies reflected** in `Dockerfile` / `docker-compose.yml` /
@@ -303,7 +304,7 @@ For every new pattern that agent proposed — and for every defect class **you o
 during this run that the Pattern Library does not already cover — append a full entry to
 `.claude/agents/hardening-analyst.md`:
 
-- Number sequentially (`P23`, `P24`, …). **Never renumber existing entries** — findings elsewhere
+- Number sequentially after the last entry. **Never renumber existing entries** — findings elsewhere
   cite them by number.
 - Every entry needs all four parts: **Signature** (how to spot it), **Why it survives** ordinary
   review, **Detection** (a grep-able or mechanical heuristic, not a vibe), and a **Confirmed
@@ -334,7 +335,7 @@ directly if so:
 
 | If this change... | ...update |
 |---|---|
-| Added a Prisma model, or changed an existing model's shape | `architect.md`'s architecture section, `code-explorer.md`, and `database-reviewer.md` if the new model has unusual delete/backfill semantics |
+| Added a Prisma model, or changed an existing model's shape | `architect.md`'s architecture section and `code-explorer.md` |
 | Added or changed a block type, field type, or layout template | `jass-stack-pro`'s block-system section and `code-architect.md`'s build-order checklist |
 | Changed a cross-cutting convention (a new guard in `lib/auth-guard.ts`, a new envelope helper, a new audit entity type, a new validation split) | every agent that describes the old convention — search for it, don't patch just one file |
 | Changed the verification commands, the Node workaround, or the deploy sequence | `build-error-resolver.md`, the Phase 4 block above, `CLAUDE.md`, and `AGENTS.md` together |
@@ -366,4 +367,4 @@ Report to the user:
 - Docs updated (README / CLAUDE.md / AGENTS.md / DEPLOYMENT.md / `.env.example` / schema comments)
 - Any `.claude/agents` or `.claude/skills` files updated in Phase 7, or confirmation none needed it
 - Suggested manual test steps — this project verifies UI and admin-flow changes by running
-  `npm run dev` and clicking through as an admin, since there is no test suite to lean on
+  `npm run dev` and clicking through as an admin, since the few automated tests do not cover them

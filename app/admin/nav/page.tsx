@@ -1,45 +1,34 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
-import { Container } from "@/components/container";
-import { getNavTree, getPages } from "@/lib/content";
-import { NavAdmin } from "@/components/admin/nav-admin";
+import type { MenuEntry } from "@/components/admin/menu/entry-dialog";
+import { MenuAdmin } from "@/components/admin/menu/menu-admin";
+import { getNavTree, getPages, PROGRAM_PAGES } from "@/lib/content";
+import { navItemHref } from "@/lib/routes";
+import { getSession } from "@/lib/session";
 
-export const metadata = { title: "Navigation — Admin" };
+export const metadata: Metadata = { title: "Menu — Admin" };
 
-export default async function AdminNavPage() {
-  const session = await auth();
+type StoredEntry = Omit<Awaited<ReturnType<typeof getNavTree>>[number], "children">;
+
+const describe = ({ id, label, href, pageId, page, parentId }: StoredEntry): MenuEntry => ({
+  id,
+  label,
+  href,
+  pageId,
+  parentId,
+  leadsTo: href || page ? navItemHref({ href, page }) : null,
+  hidden: page?.published === false,
+});
+
+export default async function AdminMenuPage() {
+  const session = await getSession();
   if (!session?.user) redirect("/login");
 
-  const [navTree, pages] = await Promise.all([getNavTree(), getPages()]);
+  const [stored, pages] = await Promise.all([getNavTree(), getPages()]);
+  const menu = stored.map((entry) => ({ ...describe(entry), children: entry.children.map(describe) }));
+  const chosen = new Set(menu.flatMap((entry) => [entry, ...entry.children]).map(({ pageId }) => pageId));
+  // An address that only leads elsewhere, or belongs to the program, is no choice, unless an entry has it already.
+  const choices = pages.filter(({ id, slug, redirectUrl }) => chosen.has(id) || (!redirectUrl && !PROGRAM_PAGES.includes(slug)));
 
-  const items = navTree.map((item) => ({
-    id: item.id,
-    label: item.label,
-    href: item.href,
-    pageId: item.pageId,
-    order: item.order,
-    children: item.children.map((child) => ({
-      id: child.id,
-      label: child.label,
-      href: child.href,
-      pageId: child.pageId,
-      order: child.order,
-    })),
-  }));
-
-  const pageOptions = pages.filter((p) => p.published).map((p) => ({ id: p.id, title: p.title, slug: p.slug }));
-
-  return (
-    <Container className="flex flex-1 flex-col gap-6 py-16">
-      <div className="flex flex-col gap-1.5">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">Navigation</h1>
-        <p className="text-sm text-muted">
-          Header nav items, top to bottom. Dropdowns support one level of nesting -- a dropdown item can&apos;t have
-          its own dropdown.
-        </p>
-      </div>
-
-      <NavAdmin initialItems={items} pages={pageOptions} />
-    </Container>
-  );
+  return <MenuAdmin menu={menu} pages={choices.map(({ id, slug, title, published }) => ({ id, slug, title, published }))} />;
 }

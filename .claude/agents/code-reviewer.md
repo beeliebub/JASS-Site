@@ -62,27 +62,31 @@ expected outcome — do not manufacture findings to justify the review.
 - **Missing role gate** — a mutating route handler (`POST`/`PUT`/`PATCH`/`DELETE`) that does not call
   `requireAdmin()` or `requireOwner()` before doing work.
 - **Missing editing lock** — a content-mutating route that skips `requireEditingEnabled()`. The known
-  deliberate exceptions are `/api/users/**` and `/api/account/password` (OWNER/account operations
-  stay available while site editing is locked) — anything else needs a stated reason.
-- **Role check that excludes OWNER** — any `role === "ADMIN"` comparison written by hand instead of
-  `isAdminRole(role)`. `OWNER` is a superset; this exact mistake has locked owners out before.
+  deliberate exceptions are `/api/users/**`, `/api/account/password` and `/api/wiki-keys/**` (accounts
+  and keys stay manageable while site editing is locked) — anything else needs a stated reason.
+- **Role check that excludes a role** — any comparison with `"ADMIN"` or `"OWNER"` written by hand
+  instead of `isAdminRole(role)` or `isOwnerRole(role)`. `OWNER` includes `ADMIN`, and `DEVELOPER` equals
+  `OWNER`; this exact mistake has locked owners out before.
 - **Guard ordering** — a handler that reads the body, touches the filesystem, or writes before its
   guards run.
 
 ### Data Correctness (CRITICAL)
 
-- **Unvalidated request body** — a handler that uses `await req.json()` output without a Zod
-  `safeParse` through the schema in `lib/validation/**`, or that parses JSON without the
-  `try { … } catch { return badRequest(...) }` guard.
-- **Write outside the transaction** — a Prisma write and its `recordAuditLog` call that are not in the
-  same `prisma.$transaction`, so a crash between them leaves the audit trail lying.
+- **Unvalidated request body** — a handler that calls `req.json()` itself instead of
+  `readBody(req, schema)` (`lib/request-body.ts`), which limits the size, parses, and validates.
+- **Write outside the transaction** — any Prisma write that is not inside `changeResponse` or a
+  `prisma.$transaction`. Besides splitting the write from its history entry, a bare write on the one
+  shared connection is lost without an error when another request's open transaction rolls back.
+- **Decision made before the transaction** — an existence, uniqueness or permission check on rows that
+  is read through `prisma` before `changeResponse` instead of through `tx` inside it.
+- **Waiting inside a transaction** — anything but a database call awaited in one: files, hashing, network.
+- **Lost update** — something saved as a whole without `basedOn`, or an editor that sends a complete old
+  object instead of `onSaveData((current) => ({ ...current, ...patch }))`.
 - **Hand-built audit snapshot** — a route that spreads a raw row into `before`/`after` instead of
   calling the matching `*Snapshot` helper. `userSnapshot` exists specifically so `passwordHash` can
   never leak into a snapshot.
-- **New block type missing from the create union** — `blockCreateSchema` is a discriminated union and
-  is *not* compiler-enforced, unlike `blockDataSchemas`, `blockTypeLabels`, `defaultBlockData`, and
-  `blockComponents`. A type present in `BLOCK_TYPES` but absent from the union compiles cleanly and
-  fails when an admin tries to add the block.
+- **Field dropped without a word** — Zod objects ignore unknown keys. A field that an editor sends but
+  the schema does not know is answered with success and never stored.
 - **Default that fails its own schema** — an entry in `defaultBlockData` that would not pass
   `blockDataSchemas[type]`.
 
@@ -91,7 +95,7 @@ expected outcome — do not manufacture findings to justify the review.
 - **Prisma reachable from a client component** — a `"use client"` module importing `lib/prisma.ts`,
   `lib/content.ts`, `lib/site-settings.ts`, or `lib/uploads.ts`, directly or transitively. This drags
   `better-sqlite3` into the client bundle and breaks the build; it is why `lib/routes.ts` and
-  `lib/validation/nav-items.ts` exist as separate modules.
+  `lib/audit-entity-types.ts` exist as separate modules.
 - **Non-serializable prop crossing the boundary** — a `Date`, a class instance, or a function passed
   from a server component into a client component without conversion (the render path converts
   `publishedAt` with `.toISOString()`).
@@ -101,8 +105,8 @@ expected outcome — do not manufacture findings to justify the review.
 - **Dev-database values in a migration** — a literal cuid, id, or row count in `migration.sql`. Data
   backfills must key on stable identifiers (slug, type, foreign key). This broke a real deploy
   (`ac831b6`).
-- **Non-idempotent seed change** — an unconditional `create` in `prisma/seed.ts` outside the guarded
-  `seedPagesAndNav()` bootstrap.
+- **Seed that touches what is there** — a write in `prisma/seed.ts` outside `createStarterContent()`
+  (which only runs on an empty database) that updates existing rows or can add them twice.
 - **Undocumented env var** — a new `process.env.X` read with no matching entry in `.env.example` and
   the table in `docs/DEPLOYMENT.md`.
 - **Deploy-file drift** — a new native dependency, directory, or build step not reflected in
@@ -113,10 +117,10 @@ expected outcome — do not manufacture findings to justify the review.
 - **Swallowed failure** — an empty `catch`, or a `catch` that returns a fallback where the caller
   cannot distinguish "absent" from "broken." Fallback-on-parse is the established convention for
   rendering persisted content and is fine; fallback-on-write-failure is not.
-- **Missing revalidation** — a mutation that changes what a page renders but calls no
+- **Missing revalidation** — a mutation that neither goes through `changeResponse` nor calls
   `revalidatePath`, so the admin saves and sees stale content.
-- **Missing audit coverage** — a new mutable entity with no audit entity type or undo handler, when
-  every sibling entity has one.
+- **Missing audit coverage** — a new mutable entity that is not described in `lib/audit-entities.ts`, so
+  its changes can't be taken back.
 - **Floating promise** — an async call whose promise is neither awaited nor deliberately handled.
 - **Oversized module** — a file that has grown to own several unrelated responsibilities; recommend a
   split by responsibility (route handler / data module / presentational component / admin editor).

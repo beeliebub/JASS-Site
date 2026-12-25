@@ -1,0 +1,228 @@
+/* News: dispatches along a trail. The newest is larger, and its waypoint is painted. */
+.dispatch {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: var(--col);
+  padding-bottom: 3.25rem;
+
+  /* The trail runs from each waypoint to the next, and a little beyond the last. */
+  &::before {
+    content: "";
+    position: absolute;
+    top: 1.125rem;
+    bottom: -1.125rem;
+    left: calc((100% + var(--col)) / 12 * 3 + 0.5rem);
+    border-left: 3px dashed var(--line);
+    opacity: 0.85;
+  }
+
+  &:last-child::before {
+    bottom: 2rem;
+  }
+
+  &::after {
+    content: "";
+    position: absolute;
+    top: 0.6875rem;
+    left: calc((100% + var(--col)) / 12 * 3);
+    width: 1.1875rem;
+    height: 1.1875rem;
+    border: 3px solid var(--line);
+    background: var(--background);
+  }
+
+  &:first-child::after {
+    background: var(--accent);
+  }
+
+  :is(h2, h3) {
+    font-size: clamp(1.4375rem, 2.15vw, 1.9375rem);
+    line-height: 1.14;
+    overflow-wrap: break-word;
+
+    a {
+      text-decoration: none;
+
+      &:hover {
+        text-decoration: underline 3px;
+        text-underline-offset: 0.16em;
+      }
+
+      @media (pointer: coarse) {
+        padding-block: 0.6875rem;
+      }
+    }
+  }
+
+  &:first-child h2 {
+    font-size: clamp(1.75rem, 3.2vw, 2.875rem);
+    line-height: 1.06;
+  }
+}
+
+.dispatch__when {
+  grid-column: 1 / span 3;
+  padding-top: 0.375rem;
+
+  time {
+    display: block;
+    font-size: 1.125rem;
+    font-weight: 620;
+    white-space: nowrap;
+
+    @media (width < 64rem) {
+      font-size: 1rem;
+    }
+  }
+
+  .tags {
+    margin-top: 0.75rem;
+  }
+}
+
+.dispatch__body {
+  grid-column: 5 / -1;
+  max-width: 46rem;
+
+  > p {
+    max-width: var(--measure);
+    margin-top: 0.75rem;
+    white-space: pre-line;
+
+    .dispatch:first-child & {
+      font-size: 1.1875rem;
+      line-height: 1.55;
+    }
+  }
+}
+
+/* With little room the trail runs at the edge, and day and tags stand in one row above the title. */
+@media (width < 48rem) {
+  .dispatch {
+    display: block;
+    padding: 0 0 2.25rem 2.25rem;
+
+    &::before {
+      left: 0.5rem;
+    }
+
+    &::after {
+      top: 0.25rem;
+      left: 0;
+    }
+  }
+
+  .dispatch__when {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 1rem;
+    padding: 0 0 0.5rem;
+
+    .tags {
+      margin: 0;
+    }
+  }
+
+  .dispatch:first-child .dispatch__body > p {
+    font-size: var(--text-base);
+  }
+}
+
+/* The latest news on another page, beside a heading: up to a laptop a date would not fit between the heading and the trail. */
+@media (48rem <= width < 78rem) {
+  .dispatches--short {
+    .dispatch {
+      display: block;
+      padding-left: 2.25rem;
+
+      &::before {
+        left: 0.5rem;
+      }
+
+      &::after {
+        top: 0.25rem;
+        left: 0;
+      }
+    }
+
+    .dispatch__when {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0 1rem;
+      padding: 0 0 0.375rem;
+    }
+
+    .tags {
+      margin: 0;
+    }
+  }
+}
+
+/* The drawing below that heading. */
+.dispatches-plate {
+  max-width: 20rem;
+
+  * + & {
+    margin-top: 2rem;
+  }
+
+  @media (width < 48rem) {
+    display: none;
+  }
+}
+
+/* Which tag to show, and how many posts that leaves. */
+.dispatch-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 2rem;
+  margin-bottom: 3rem;
+
+  > p {
+    color: var(--muted);
+    font-size: var(--text-sm);
+  }
+
+  @media (width < 48rem) {
+    margin-bottom: 2.25rem;
+  }
+}
+
+/* No news yet. */
+.mailbox p {
+  margin-top: 0.75rem;
+  color: var(--muted);
+}
+
+.section__content:has(> .mailbox) {
+  align-self: center;
+}
+
+/* The name of a tag can be a long word. */
+.tags > .tag {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* On the cover of a post: its tags and who wrote it. */
+.cover__text > .tags {
+  align-items: baseline;
+  gap: 0.25rem 1.25rem;
+  margin-top: 1.5rem;
+  font-size: var(--text-sm);
+  font-weight: 550;
+
+  .tag {
+    color: inherit;
+
+    /* On a field of another color a dot looks like an empty box to tick. */
+    &::before {
+      content: none;
+    }
+  }
+}

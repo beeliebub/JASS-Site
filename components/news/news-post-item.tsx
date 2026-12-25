@@ -1,63 +1,42 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
-import { TagPill, type TagPillTag } from "@/components/news/tag-pill";
+import { TagPill } from "@/components/news/tag-pill";
+import type { ClientPost } from "@/components/news/types";
+import { Title, Words } from "@/components/words";
+import { formatDay } from "@/lib/format-date";
 
-function formatDate(date: Date) {
-  return date.toISOString().slice(0, 10);
-}
-
-// Structural subset of `Post`/`ClientPost`, not the full Prisma `Post` type --
-// this only ever renders these 5 fields, so it shouldn't need to track
-// unrelated columns like `blockId`/`body`/`author` just to typecheck.
-type DisplayPost = {
-  slug: string;
-  tags: (TagPillTag & { id: string })[];
-  title: string;
-  excerpt: string;
-  publishedAt: Date;
+type NewsPostItemProps = {
+  post: ClientPost;
+  /** A level below the heading of the list, or the first one below the title of the page. */
+  heading?: "h2" | "h3";
+  controls?: ReactNode;
 };
 
-export function NewsPostItem({
-  post,
-  featured = false,
-}: {
-  post: DisplayPost;
-  featured?: boolean;
-}) {
-  const dateLabel = formatDate(post.publishedAt);
-
+/** A post in a list of news, inside its `li.dispatch`: the day and the tags at the trail, title and short text beside it. */
+export function NewsPostItem({ post: { slug, title, excerpt, publishedAt, tags }, heading: Heading = "h2", controls }: NewsPostItemProps) {
   return (
-    <article
-      className={`rounded-lg border p-5 sm:p-6 ${
-        featured
-          ? "border-border-strong bg-surface-2"
-          : "border-border bg-surface"
-      }`}
-    >
-      <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-3">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:shrink-0">
-          <time dateTime={post.publishedAt.toISOString()} className="font-mono text-xs text-muted">
-            {dateLabel}
-          </time>
-          {post.tags.map((tag) => (
-            <TagPill key={tag.id} tag={tag} />
-          ))}
-          {featured && (
-            <span className="text-[11px] font-medium uppercase tracking-wider text-accent">
-              Latest
-            </span>
-          )}
-        </div>
-
-        <h2 className="text-lg font-semibold text-balance text-foreground sm:text-xl">
-          <Link href={`/news/${post.slug}`} className="rounded-sm transition-colors hover:text-primary focus-visible:text-primary">
-            {post.title}
-          </Link>
-        </h2>
+    <>
+      <div className="dispatch__when">
+        <time dateTime={publishedAt.slice(0, 10)}>{formatDay(new Date(publishedAt))}</time>
+        {tags.length > 0 && (
+          <p className="tags">
+            {tags.map((tag) => (
+              <TagPill key={tag.id} tag={tag} />
+            ))}
+          </p>
+        )}
       </div>
-
-      <p className="mt-2 max-w-prose text-sm leading-relaxed text-pretty text-muted sm:text-base">
-        {post.excerpt}
-      </p>
-    </article>
+      <div className="dispatch__body">
+        <Heading>
+          <Link href={`/news/${slug}`} prefetch={false}>
+            <Title>{title}</Title>
+          </Link>
+        </Heading>
+        <p>
+          <Words>{excerpt}</Words>
+        </p>
+        {controls}
+      </div>
+    </>
   );
 }

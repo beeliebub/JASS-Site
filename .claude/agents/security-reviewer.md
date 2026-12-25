@@ -24,8 +24,13 @@ and worth stating, because it decides what counts as a finding:
 - **ADMIN accounts** are trusted authors. They can author markdown, raw HTML block templates, upload
   images and resource packs, and edit every page. Capability they are *supposed* to have is not a
   vulnerability; the boundary that matters is ADMIN-vs-anonymous and ADMIN-vs-OWNER.
-- **OWNER accounts** additionally manage user accounts. An ADMIN reaching an OWNER-only capability
-  **is** a finding.
+- **OWNER and DEVELOPER accounts** have the same rights as each other. They additionally manage user
+  accounts, the keys of the wiki entrance and the editing lock, and download backups, which hold every
+  password hash. An ADMIN reaching one of these **is** a finding.
+- **A wiki key** (`Authorization: Bearer …` at `/api/wiki/**`) belongs to a program, typically a language
+  model. It opens the wiki's articles and the cards that lead to them, and nothing else. Whatever such a
+  program sends is untrusted input, and wiki text it reads may have been written by somebody who wants to
+  steer it.
 - The site runs on a single VPS behind Caddy, with one SQLite file. There is no multi-tenancy.
 
 **Never write to git.** Work from the file paths given in your task prompt.
@@ -47,14 +52,16 @@ and worth stating, because it decides what counts as a finding:
 
 ### 1. High-Risk Areas To Prioritize
 
-- `auth.ts`, `proxy.ts`, `lib/auth-guard.ts`, `lib/rate-limit.ts`
-- Every route handler under `app/api/**`, especially `users`, `account`, `uploads`, `resource-pack`,
-  `audit-log/[id]/undo`, `site-settings`
+- `auth.ts`, `proxy.ts`, `lib/auth-guard.ts`, `lib/session-user.ts`, `lib/rate-limit.ts`,
+  `lib/request-ip.ts`
+- `app/api/wiki/**`, `app/api/wiki-keys/**` and `lib/wiki-entrance/**`
+- Every other route handler under `app/api/**`, especially `users`, `account`, `backups`, `panel`,
+  `uploads`, `resource-pack`, `audit-log`, `site-settings`
 - `lib/uploads.ts` and anything building a filesystem path
 - `lib/custom-html-template.ts`, `lib/render-custom-html.ts`, `lib/custom-html-rich-text.ts`, and any
   `dangerouslySetInnerHTML` call site
-- `next.config.ts` security headers, and any change that interacts with the CSP
-- `lib/mc-status.ts` and any outbound request built from configuration
+- The security policy: of pages in `proxy.ts` (a random word per request), of the API in `next.config.ts`
+- `lib/mc-status.ts`, `lib/server-status-target.ts` and any outbound request built from input
 
 ### 2. Threat Categories
 
@@ -62,8 +69,8 @@ and worth stating, because it decides what counts as a finding:
    `requireOwner()`, or one using `requireAdmin()` where the capability is account management
    (OWNER-only). Also: a `GET` returning admin-only data — audit-log contents, user lists, or
    settings — without a gate.
-2. **Role comparison that drops OWNER.** `role === "ADMIN"` written by hand instead of
-   `isAdminRole()`. This is a lockout bug in the safe direction, but the same class written as
+2. **Role comparison that drops a role.** `role === "ADMIN"` or `role === "OWNER"` written by hand
+   instead of `isAdminRole()` or `isOwnerRole()`. This is a lockout bug in the safe direction, but the same class written as
    `role !== "OWNER"` in a permit-check is a privilege bug in the unsafe direction — read which way
    it points.
 3. **Path traversal / unsafe filesystem writes.** Any path built from request data. The established
@@ -79,15 +86,16 @@ and worth stating, because it decides what counts as a finding:
    removed from the login path, `trustHost`/`AUTH_URL` handling changed, JWT/session callbacks
    widened to carry data the client should not see, or `proxy.ts`'s matcher narrowed so an admin route
    loses its redirect. Auth.js JWT sessions reload role, email, and name from the live user row; a
-   missing row ends the session, while a lookup failure logs and retains the token to avoid clearing
-   every session on a transient database error.
+   missing row or a password changed since (`passwordStamp`) ends the session, while a lookup failure
+   logs and retains the token to avoid clearing every session on a transient database error.
 6. **Secrets in source or in the client bundle.** `AUTH_SECRET`, database paths, or webhook URLs
    hardcoded; any secret named `NEXT_PUBLIC_*`; any secret written to a log line.
 7. **Sensitive data in a snapshot or response.** `passwordHash` must never appear in an audit
    snapshot or an API response — `userSnapshot()` is the single allowed reader of a `User` row for
    audit purposes.
 8. **Unbounded input.** A new text field with no `max()` in its Zod schema, an upload with no size
-   cap, or a template field that could store an unbounded blob.
+   cap, or a template field that could store an unbounded blob. Request bodies are read with
+   `readBody()`, never with `req.json()`, which takes any size.
 
 ### 3. Severity Table
 
@@ -114,11 +122,10 @@ and worth stating, because it decides what counts as a finding:
   and accepted for a single-process deployment.
 - `editMode` state in `components/admin/edit-mode-context.tsx`. It is a UX gate; every mutation
   re-checks the session server-side.
-- `'unsafe-inline'` in `script-src`. Deliberate and documented in `next.config.ts` — the App Router
-  emits unnonced inline scripts, and a strict policy left every page non-interactive.
-- The site and the separate server panel share an origin. An ADMIN who can author raw-HTML blocks can
-  run script in an OWNER's browser session and reach the panel as that OWNER. This is an accepted,
-  documented risk; revisit it only if the raw-HTML trust model or panel origin boundary changes.
+- `'unsafe-inline'` in `style-src`. Themes and tags carry their colors in style attributes, which can't
+  have a nonce. In `script-src` it **would** be a finding: the site and the separate server panel share an
+  origin, and the nonce in `proxy.ts` is what keeps a raw-HTML block of an ADMIN from running code in an
+  OWNER's browser and reaching the panel.
 - `img-src ... https:` allowing any HTTPS host. Deliberate: the image block takes an admin-supplied
   absolute URL.
 - Test/example credentials in `.env.example`, which is committed on purpose.

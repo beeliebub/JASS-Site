@@ -35,8 +35,8 @@ single responsibility.
 ## Detection Approach
 
 ```bash
-node --no-turbofan node_modules/typescript/lib/tsc.js --noEmit    # unused locals surface here
-node --no-turbofan node_modules/eslint/bin/eslint.js              # unused imports/vars per lint config
+node --no-turbofan node_modules/typescript/lib/tsc.js --noEmit    # what still referred to something removed
+node --no-turbofan node_modules/eslint/bin/eslint.js              # unused imports and variables
 npm run build                                                      # the real gate for boundary breaks
 ```
 
@@ -48,8 +48,8 @@ whole tree for the symbol **and** consider the non-import references TypeScript 
   goes for audit `entityType` strings, `ContentBlock` keys (`hero.name`, `server.ip`), theme ids, and
   layout template ids.
 - **Persisted data.** A field an admin's saved rows still contain is *not* dead just because no
-  current code path writes it. Removing its schema entry makes those rows fail validation and fall
-  back to defaults — silent content loss.
+  current code path writes it. Removing its schema entry takes it off the page, and the next save of the
+  block drops it for good — silent content loss.
 - **Route files.** App Router files are entry points discovered by path, never imported. A `page.tsx`
   or `route.ts` with zero inbound imports is live code.
 - **Config-referenced names.** Anything named in `package.json` scripts, `next.config.ts`,
@@ -68,15 +68,15 @@ whole tree for the symbol **and** consider the non-import references TypeScript 
 
 ### 2. Verify
 - `Grep` for the identifier *and* for its string form
-- Check the registries: `BLOCK_TYPES`, `blockDataSchemas`, `blockComponents`, `defaultBlockData`,
-  `AUDIT_ENTITY_TYPES`, `CONTENT_KEYS`, `THEME_IDS`, `BLOCK_LAYOUT_TEMPLATES`
+- Check the registries: `BLOCK_TYPES`, `blockDataSchemas`, `blockViews`, `blockEditors`, `defaultBlockData`,
+  `PLATE_NAMES`, `AUDIT_ENTITY_TYPES`, `CONTENT_KEYS`, `THEME_IDS`, `LOOKS` (layouts of own blocks)
 - For a removal that touches persisted shapes, check what existing rows contain before deciding
 
 ### 3. Remove/Split Safely
 - One category at a time: unused imports → unused locals → unreferenced exports → duplicated logic
 - For a module that has outgrown one responsibility, extract along the seams this codebase already
   uses — and keep the server/client boundary in mind: an extracted helper that a client component
-  will import must not pull in Prisma (the reason `lib/routes.ts` and `lib/validation/nav-items.ts`
+  will import must not pull in Prisma (the reason `lib/routes.ts` and `lib/audit-entity-types.ts`
   are separate modules)
 - Re-run typecheck and lint after each batch; run `npm run build` after any extraction that moves code
   across the server/client line

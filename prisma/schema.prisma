@@ -1,7 +1,8 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
+// The database of the site: a single SQLite file. Its address is in
+// prisma.config.ts, and lib/prisma.ts opens it.
+//
+// JSON is stored as text, because SQLite has no type of its own for it. It is
+// checked on its way in and once more when it is read.
 
 generator client {
   provider = "prisma-client"
@@ -12,8 +13,11 @@ datasource db {
   provider = "sqlite"
 }
 
+// A DEVELOPER has every right of an OWNER (lib/roles.ts). SQLite stores the name as
+// text without a list of allowed ones, so a new role needs no migration.
 enum Role {
   OWNER
+  DEVELOPER
   ADMIN
 }
 
@@ -26,22 +30,35 @@ model User {
   createdAt    DateTime @default(now())
 }
 
-// Block-based page builder. Home/Rules/Wiki/News are migrated
-// into this system as `protected` rows (blocks delete + slug change); admins
-// can additionally create fully custom pages rendered via app/[...slug].
-// A non-null redirectUrl turns a page into a redirect page; protected pages
-// cannot be assigned or changed to redirect elsewhere.
+// Keys for the wiki entrance (app/api/wiki/**). A program that sends one can
+// read the wiki and change its pages, and nothing else. The key itself is
+// shown once, when it is made, and never stored: `keyHash` is its SHA-256,
+// which is enough to recognize it and worthless to whoever gets hold of a
+// copy of this database. Revoking a key deletes its row, so it stops working
+// with the very next request.
+model WikiKey {
+  id         String    @id @default(cuid())
+  name       String    @unique // how the key signs its changes in the audit log
+  keyHash    String    @unique
+  createdAt  DateTime  @default(now())
+  createdBy  String? // email of who made it, display only
+  lastUsedAt DateTime?
+}
+
+// A page made of blocks, shown by app/[...slug]. `protected` pages (home,
+// rules, wiki, news and the ones with a layout of their own in app/) belong to
+// the site: they can't be deleted, hidden, renamed or turned into a redirect.
 model Page {
   id              String       @id @default(cuid())
   slug            String       @unique
   title           String
   metaDescription String?
-  headerContent   String? // JSON; null = no content between the site logo and navigation
-  redirectUrl     String? // absolute http(s) or root-relative redirect target
+  headerContent   String? // JSON; what stands next to the logo on this page, null = nothing
+  redirectUrl     String? // http(s) address or path; the page then only forwards there
   published       Boolean      @default(false)
   protected       Boolean      @default(false)
-  theme           String? // one of lib/themes.ts THEME_IDS; null = follow visitor theme
-  customThemeId   String? // mutually exclusive with `theme`; see lib/validation/pages.ts
+  theme           String? // one of THEME_IDS in lib/themes.ts; null = the visitor's choice
+  customThemeId   String? // a theme made by an admin; never set together with `theme`
   customTheme     CustomTheme? @relation(fields: [customThemeId], references: [id], onDelete: SetNull)
   blocks          Block[]
   navItems        NavItem[]
@@ -49,13 +66,9 @@ model Page {
   updatedBy       String?
 }
 
-// Admin-authored full ~16-token color sets, selectable anywhere a
-// built-in lib/themes.ts theme is today. Field-by-field hex strings (not a
-// JSON blob) so each one gets independent Zod validation server-side, same
-// reasoning as every other color token in this project. `onDelete: SetNull`
-// on Page.customTheme means deleting a theme in use silently reverts those
-// pages to following the visitor's own theme -- no dangling reference, no
-// blocked delete (confirmed default).
+// A theme made by an admin: one "#rrggbb" per color of lib/themes.ts, each in a
+// column of its own so that each is checked. Deleting one that pages use gives
+// those pages back to the visitor's choice.
 model CustomTheme {
   id                String   @id @default(cuid())
   name              String   @unique
@@ -75,11 +88,9 @@ model CustomTheme {
   info              String
   online            String
   offline           String
-  // Off by default: a newly-created theme is available to assign to specific
-  // pages immediately, but only appears as an option in the visitor-facing
-  // footer theme picker once an admin explicitly opts it in from
-  // /admin/themes. Doesn't affect a visitor who already has this theme
-  // active via localStorage (see lib/custom-themes.ts's getVisibleCustomThemes).
+  // Whether visitors can choose it at the bottom of every page. Without it the
+  // theme can still be given to single pages. Whoever had chosen it before it
+  // was taken out sees the default theme.
   showInPicker      Boolean  @default(false)
   createdBy         String?
   createdAt         DateTime @default(now())
@@ -87,12 +98,10 @@ model CustomTheme {
   pages             Page[]
 }
 
-// `data` is JSON-as-string (matches the existing ContentBlock.value
-// convention -- no native SQLite JSON type) -- parse/validate at the API
-// boundary per `type` with the discriminated union in lib/validation/pages.ts.
-// `type: "custom"` is the one exception: its `data` shape isn't known
-// statically, so it's validated against `blockDefinition`'s own field
-// definitions instead (see lib/validation/block-definitions.ts).
+// One block of a page. `type` decides what `data` (JSON) has to look like: for
+// the built-in types see `blockDataSchemas`, for `type: "custom"` the fields of
+// its BlockDefinition count (lib/validation/block-definitions.ts). The rules,
+// cards and posts of a block are rows of their own and go with it.
 model Block {
   id                String           @id @default(cuid())
   page              Page             @relation(fields: [pageId], references: [id], onDelete: Cascade)
@@ -109,16 +118,11 @@ model Block {
   blockDefinitionId String?
 }
 
-// Admin-authored block *type*. A definition's `fields` describe the shape of
-// `Block.data` for every `Block` row with `type: "custom"` and this
-// definition's id as `blockDefinitionId` -- see the dynamic-schema builder in
-// lib/validation/block-definitions.ts. `key` is immutable after create (it's
-// never actually read back out anywhere yet, only guaranteed unique/stable
-// for whenever something needs a durable non-id reference); `name` is the
-// only admin-facing label. `renderMode: "fields"` uses one of the fixed
-// `layout` template ids; `renderMode: "html"` uses `htmlTemplate` with the
-// same fields as placeholders. `layout` remains set in both modes so a
-// definition can switch back to field rendering without losing its choice.
+// A type of block made by an admin. Its `fields` say what the `data` of such a
+// block holds. `renderMode: "fields"` shows them in one of the ready layouts,
+// `renderMode: "html"` in the admin's own `htmlTemplate`, with the fields as
+// placeholders. The template is kept when a ready layout is chosen after all.
+// `key` is a second, readable name that never changes.
 model BlockDefinition {
   id               String                 @id @default(cuid())
   key              String                 @unique
@@ -135,14 +139,10 @@ model BlockDefinition {
   blocks           Block[]                @relation("CustomBlockInstances")
 }
 
-// One field on a BlockDefinition. `key` is the JSON key this field occupies
-// on every Block.data instance of the owning definition; `order` is display
-// order in both the field editor and (per-template) instance rendering.
-// `config` is JSON-as-string, shaped per `fieldType` (see
-// lib/validation/block-definitions.ts) -- for `fieldType: "repeater"`,
-// `config.fields` holds the row's own item field defs inline as JSON (not
-// more BlockFieldDefinition rows), each restricted to a non-repeater
-// fieldType so repeaters never nest more than one level deep.
+// One field of such a type. `key` is its name in `Block.data` and in templates.
+// `config` (JSON) depends on `fieldType` (lib/validation/block-definitions.ts).
+// A "repeater" keeps the fields of its rows in there; those can't be repeaters
+// again.
 model BlockFieldDefinition {
   id                String          @id @default(cuid())
   blockDefinition   BlockDefinition @relation(fields: [blockDefinitionId], references: [id], onDelete: Cascade)
@@ -156,9 +156,8 @@ model BlockFieldDefinition {
   config            String
 }
 
-// One level of dropdown nesting only (enforced in lib/validation/pages.ts,
-// not just the admin UI): a NavItem whose own parentId is set cannot be used
-// as somebody else's parentId.
+// An entry of the menu: a page of the site or an address of any kind. Entries
+// with a parent open below it, one level deep (app/api/nav-items).
 model NavItem {
   id       String    @id @default(cuid())
   label    String
@@ -171,9 +170,8 @@ model NavItem {
   children NavItem[] @relation("NavItemChildren")
 }
 
-// Singleton, free-form site text keyed by a stable string (hero.name,
-// hero.tagline, server.ip, etc.) — anything hardcoded in
-// lib/site-config.ts that isn't its own list (rules/features/posts).
+// Texts the whole site shares, such as its name and the server's address. The
+// keys are in lib/content-keys.ts.
 model ContentBlock {
   key       String   @id
   value     String
@@ -181,6 +179,7 @@ model ContentBlock {
   updatedBy String?
 }
 
+// Rules, or the steps of a guide, in sections (block type "ruleList").
 model RuleSection {
   id          String @id @default(cuid())
   order       Int
@@ -200,20 +199,26 @@ model Rule {
   sectionId   String
 }
 
+// A card (block type "featureGrid"). On the wiki's front page these are the
+// numbered entries.
 model Feature {
   id          String  @id @default(cuid())
   order       Int
   eyebrow     String
   title       String
   description String
-  // Key into the icon registry in components/features/icons.tsx (e.g. "tunneller") —
-  // JSX can't be stored in the DB, so admins pick from a fixed set of icons.
-  icon        String
-  accent      Boolean @default(false)
+  icon        String // the name of its drawing, see lib/plates/names.ts
+  accent      Boolean @default(false) // stands out from the others
+  // Where the card leads: a root-relative path or an http(s) URL. Null = a card
+  // that is only read. A link to a page of this site that is hidden or gone is
+  // left out when the card is shown.
+  href        String?
   block       Block   @relation(fields: [blockId], references: [id], onDelete: Cascade)
   blockId     String
 }
 
+// A piece of news. It belongs to the block it was written in, has a page of
+// its own at /news/<slug>, and appears when its date has come.
 model Post {
   id          String   @id @default(cuid())
   slug        String   @unique
@@ -227,75 +232,67 @@ model Post {
   blockId     String
 }
 
-// Shared across every Post List block on the site (posts themselves are
-// owned per-block, but a tag's name/color apply everywhere that name is
-// used) -- admin-controlled color lets a tag like "Announcement" carry a
-// consistent look wherever it's rendered instead of every tag sharing one
-// hardcoded accent color.
+// The tags of all posts, wherever they were written.
 model Tag {
   id    String @id @default(cuid())
   name  String @unique
-  color String // "#rrggbb" hex, validated in lib/validation/content.ts
+  color String // "#rrggbb"
   posts Post[]
 }
 
-// Resource pack hosting. Content-addressed on disk at
-// <UPLOADS_DIR>/resource-packs/<sha1>.zip (see lib/uploads.ts) -- this row
-// is metadata only, never the file bytes. Every row is independently
-// downloadable by id; `uuid` is the published Minecraft resource-pack-id.
+// A resource pack that players' games download. The file lies at
+// <UPLOADS_DIR>/resource-packs/<sha1>.zip (lib/uploads.ts). Every pack stays
+// available at its own address until an admin deletes it, because a server may
+// still be set to an older one.
 model ResourcePack {
   id         String   @id @default(cuid())
-  filename   String // sanitized original name, display only -- never used as a storage path
-  size       Int // bytes; 256 MiB max fits Int comfortably
-  sha1       String   @unique // lowercase hex, 40 chars
-  uuid       String // UUID published as server.properties resource-pack-id; intentionally nonunique so replacements can reuse it
-  active     Boolean  @default(true) // Admin-only bookkeeping label; does not affect what the public /resource page renders
+  filename   String // for display and as the name of the download, never as a path
+  size       Int // bytes
+  sha1       String   @unique // lowercase hex
+  uuid       String // resource-pack-id in server.properties; a newer pack may take over the id of the one it replaces
+  active     Boolean  @default(true) // a note for admins; visitors can download every pack
   uploadedAt DateTime @default(now())
-  uploadedBy String? // uploader email, display only
+  uploadedBy String? // email, display only
 }
 
-// Direct image uploads for the Image block. Content-addressed on
-// disk at <UPLOADS_DIR>/images/<sha1>.<ext> (see lib/uploads.ts) -- this row
-// is metadata only. Many uploaded images can be referenced at once, one per
-// Image block. Re-uploading identical bytes resolves to the existing row
-// (upsert by sha1), just as resource-pack bytes are deduplicated by sha1.
+// An uploaded picture. The file lies at <UPLOADS_DIR>/images/<sha1>.<ext>
+// (lib/uploads.ts); uploading the same one again leads to this row.
 model UploadedImage {
   id                 String         @id @default(cuid())
-  sha1               String         @unique // lowercase hex, 40 chars
-  ext                String // derived from validated magic bytes, not client input
-  mime               String // one of the 4 allowed values, never freeform
+  sha1               String         @unique // lowercase hex
+  ext                String // read from the file itself, not from its name
+  mime               String
   size               Int
   uploadedAt         DateTime       @default(now())
-  uploadedBy         String? // uploader email, display only
+  uploadedBy         String? // email, display only
   faviconForSettings SiteSettings[] @relation("SiteSettingsFavicon")
   embedForSettings   SiteSettings[] @relation("SiteSettingsEmbed")
 }
 
-// Audit trail + single-step undo for every admin mutation across
-// the CMS. Entity-agnostic on purpose (one table, not one per entity type) --
-// `entityType` is a string, not a Prisma enum, so this model never needs a
-// migration when a new auditable entity is added later. `before`/`after` are
-// JSON-as-string snapshots of the *logical* row (relations stripped, Block's
-// `data` pre-parsed, User's `passwordHash` always excluded -- see
-// lib/audit-log.ts), matching the `Block.data` JSON-as-string convention.
+// Every change anybody makes, with the way back. `before` and `after` are
+// snapshots of the row (JSON), made in lib/audit-log.ts, which leaves out
+// passwords. `entityType` is plain text, so that a new kind of thing needs no
+// migration.
 model AuditLogEntry {
   id         String   @id @default(cuid())
   entityType String
   entityId   String
   action     String // "create" | "update" | "delete"
-  before     String? // JSON snapshot, null for create
-  after      String? // JSON snapshot, null for delete
-  actorEmail String?
+  before     String? // null for "create"
+  after      String? // null for "delete"
+  actorEmail String? // who did it: an account's email, or "wiki-key:<name>"
+  // Shared by all entries of one request that changed several rows, so that
+  // they can be shown and undone together. Null = a change of its own.
+  changeId   String?
   createdAt  DateTime @default(now())
 
   @@index([entityType, entityId])
+  @@index([changeId])
+  @@index([createdAt])
+  @@index([actorEmail, createdAt])
 }
 
-// Site-wide editing access, favicon, and link-share/embed defaults. Singleton row
-// (fixed id, upsert-on-read via lib/site-settings.ts) rather than the
-// generic ContentBlock key-value store, since these fields have a stronger
-// shape (validated image references, bounded text) -- same reasoning as
-// CustomTheme's field-per-token precedent.
+// Settings of the whole site, in a single row (lib/site-settings.ts).
 model SiteSettings {
   id               String         @id @default("singleton")
   faviconImageId   String?
@@ -306,6 +303,10 @@ model SiteSettings {
   embedDescription String?
   pageTitleSuffix  String?
   editingEnabled   Boolean        @default(true)
+  // What an OWNER wants the assistant that updates the wiki to know, added to
+  // the guide it reads (lib/wiki-entrance/guide.ts). OWNER-only to change,
+  // because it tells a program on the owner's own computer what to do.
+  wikiHouseRules   String?
   updatedAt        DateTime       @updatedAt
   updatedBy        String?
 }

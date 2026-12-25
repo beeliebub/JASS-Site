@@ -1,87 +1,41 @@
-import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
-import { getSessionUser, requireAdmin, requireEditingEnabled } from "@/lib/auth-guard";
-import { apiSuccess, badRequest, editingDisabled, internalError, notFound, unauthorized, validationError } from "@/lib/api-response";
-import { blockCreateSchema } from "@/lib/validation/pages";
-import { buildDataSchemaFromDefinition } from "@/lib/validation/block-definitions";
-import { pagePath } from "@/lib/content";
+import { editingDisabled, unauthorized } from "@/lib/api-response";
+import { requireBlockType } from "@/lib/audit-entities";
 import { blockSnapshot, recordAuditLog } from "@/lib/audit-log";
-import { renderCustomHtml } from "@/lib/render-custom-html";
+import { requireAdmin, requireEditingEnabled } from "@/lib/auth-guard";
+import { changeResponse } from "@/lib/change-response";
+import { moveBehind, nextPlace } from "@/lib/ordering";
+import { readBody } from "@/lib/request-body";
+import { buildDataSchemaFromDefinition } from "@/lib/validation/block-definitions";
+import { blockCreateSchema, parseBlockData } from "@/lib/validation/blocks";
 
 export async function POST(req: Request) {
   if (!(await requireAdmin())) return unauthorized();
   if (!(await requireEditingEnabled())) return editingDisabled();
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return badRequest("Request body must be valid JSON.");
-  }
+  const body = await readBody(req, blockCreateSchema);
+  if (body instanceof Response) return body;
+  const { pageId, type, behind } = body;
 
-  const parsed = blockCreateSchema.safeParse(body);
-  if (!parsed.success) return validationError(parsed.error);
+  return changeResponse(
+    "Page",
+    async (tx, { actorEmail }) => {
+      if (!(await tx.page.findUnique({ where: { id: pageId }, select: { id: true } }))) return null;
 
-  const user = await getSessionUser();
+      const definition = await requireBlockType(tx, { type, blockDefinitionId: type === "custom" ? (body.blockDefinitionId ?? null) : null });
+      const parsed = definition ? buildDataSchemaFromDefinition(definition.fields).safeParse(body.data) : parseBlockData(type, body.data);
+      if (!parsed.success) throw parsed.error;
 
-  try {
-    const page = await prisma.page.findUnique({ where: { id: parsed.data.pageId } });
-    if (!page) return notFound("Page");
-
-    // Built-in types are already fully validated by `blockCreateSchema`'s
-    // discriminated union above (each arm carries its own
-    // `blockDataSchemas` entry as `data`) -- `"custom"` is the one
-    // exception, whose union arm only checks `data: z.unknown()` since the
-    // real shape depends on the referenced `BlockDefinition`'s fields,
-    // which aren't known until fetched here.
-    let dataToStore: unknown = parsed.data.data;
-    let blockDefinitionId: string | null = null;
-    let renderedHtml: string | undefined;
-
-    if (parsed.data.type === "custom") {
-      const definition = await prisma.blockDefinition.findUnique({
-        where: { id: parsed.data.blockDefinitionId },
-        include: { fields: true },
+      const list = { table: "block", parentId: pageId } as const;
+      const { id } = await tx.block.create({
+        data: { pageId, type, order: await nextPlace(tx, list), data: JSON.stringify(parsed.data), blockDefinitionId: definition?.id, updatedBy: actorEmail },
       });
-      // Reachable if a stale client submits after the definition was
-      // deleted -- the DELETE guard on /api/block-definitions/[id] should
-      // normally prevent this by rejecting while any block still uses it.
-      if (!definition) return notFound("Block type");
+      // It may have been deleted since the page was opened. Then the new block stays last.
+      if (behind && (await tx.block.findFirst({ where: { id: behind, pageId }, select: { id: true } }))) await moveBehind(tx, list, id, [behind]);
 
-      const dataSchema = buildDataSchemaFromDefinition(definition.fields);
-      const dataParsed = dataSchema.safeParse(parsed.data.data);
-      if (!dataParsed.success) return validationError(dataParsed.error);
-
-      dataToStore = dataParsed.data;
-      blockDefinitionId = definition.id;
-      renderedHtml = renderCustomHtml(definition, dataParsed.data as Record<string, unknown>);
-    }
-
-    const block = await prisma.$transaction(async (tx) => {
-      const created = await tx.block.create({
-        data: {
-          pageId: parsed.data.pageId,
-          type: parsed.data.type,
-          order: parsed.data.order,
-          data: JSON.stringify(dataToStore),
-          blockDefinitionId,
-          updatedBy: user?.email,
-        },
-      });
-      await recordAuditLog(tx, {
-        entityType: "Block",
-        entityId: created.id,
-        action: "create",
-        before: null,
-        after: blockSnapshot(created),
-        actorEmail: user?.email,
-      });
-      return created;
-    });
-
-    revalidatePath(pagePath(page.slug));
-    return apiSuccess({ ...block, renderedHtml }, { status: 201 });
-  } catch (error) {
-    return internalError(error);
-  }
+      const block = await tx.block.findUniqueOrThrow({ where: { id } });
+      await recordAuditLog(tx, { entityType: "Block", entityId: id, action: "create", before: null, after: blockSnapshot(block), actorEmail });
+      return { id };
+    },
+    { status: 201 },
+  );
 }

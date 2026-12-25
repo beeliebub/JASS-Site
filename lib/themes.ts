@@ -1,102 +1,29 @@
-/**
- * Client-safe theme/tone constants. No Prisma imports here -- this
- * is imported from both server code and client components (theme picker,
- * inline theme script, block tone selects, lib/validation/pages.ts).
- */
+/** Themes and tones. Free of Prisma, because the browser uses this too. The colors of the built-in themes are in app/styles/themes.css. */
 
-export const THEME_IDS = ["obsidian", "parchment", "deepslate", "end", "redstone"] as const;
+import { hueOf, luminance, moreReadable } from "@/lib/color";
+
+/** Stored with pages and in visitors' browsers, so the ids outlive the names people read. */
+export const THEME_IDS = ["parchment", "obsidian", "deepslate", "end", "redstone"] as const;
 
 export type ThemeId = (typeof THEME_IDS)[number];
 
-export const DEFAULT_THEME: ThemeId = "obsidian";
-
-export const THEMES: Record<ThemeId, { label: string; description: string; swatch: string }> = {
-  obsidian: {
-    label: "Obsidian",
-    description: "The default dark, cool-green look.",
-    swatch: "#34c47c",
-  },
-  parchment: {
-    label: "Parchment",
-    description: "Light surfaces with a darkened emerald primary.",
-    swatch: "#1f8f57",
-  },
-  deepslate: {
-    label: "Deepslate",
-    description: "Cool blue-gray dark theme.",
-    swatch: "#5b9bd5",
-  },
-  end: {
-    label: "The End",
-    description: "Deep purple with chorus-fruit magenta accents.",
-    swatch: "#b06fe0",
-  },
-  redstone: {
-    label: "Redstone",
-    description: "Near-black with a warm red undertone, glowing redstone-dust red and torch-gold accents.",
-    swatch: "#eb4034",
-  },
+export const THEMES: Record<ThemeId, { label: string; description: string }> = {
+  parchment: { label: "Daylight", description: "Paper, dark green and trail-sign yellow. Shown first, unless the device is set to dark." },
+  obsidian: { label: "Nightfall", description: "The same at night. Shown first on devices that are set to dark." },
+  deepslate: { label: "Deepslate", description: "Dark blue-gray with copper." },
+  end: { label: "The End", description: "Deep purple with pale yellow." },
+  redstone: { label: "Redstone", description: "Dark red-brown with glowing red and torchlight." },
 };
+
+/** What somebody sees who has never chosen a theme: it follows their device. */
+export const DAY_THEME: ThemeId = "parchment";
+export const NIGHT_THEME: ThemeId = "obsidian";
 
 export const STORAGE_KEY_THEME = "jass.theme";
 export const STORAGE_KEY_ACCENT = "jass.accent";
-// A visitor's site-wide custom-theme selection caches its
-// *resolved* token values (not just an id) so the blocking inline script can
-// apply them with no DB fetch on the critical path -- see theme-script.tsx's
-// "no-flash caching" decision. Value shape:
-// { id: string; name: string; tokens: Record<string, string> }.
-export const STORAGE_KEY_CUSTOM_THEME_TOKENS = "jass.customThemeTokens";
 
-/** The exact 16 CSS custom properties a full theme (built-in or custom) must
- * define -- shared by the inline script's validation and the client
- * provider's runtime validation of a cached custom-theme payload. */
-export const THEME_TOKEN_CSS_VARS = [
-  "--background",
-  "--surface",
-  "--surface-2",
-  "--border",
-  "--border-strong",
-  "--foreground",
-  "--muted",
-  "--primary",
-  "--primary-foreground",
-  "--primary-hover",
-  "--accent",
-  "--accent-foreground",
-  "--danger",
-  "--info",
-  "--online",
-  "--offline",
-] as const;
-
-// Custom themes: the CustomTheme DB model's field names (camelCase,
-// Prisma convention) and the mapping to the kebab-case CSS custom properties
-// above. Lives here (not lib/custom-themes.ts, which imports Prisma) so
-// client components -- the visitor theme picker -- can convert a fetched
-// CustomTheme row's fields into inline style vars without pulling Prisma
-// into the client bundle.
-export const CUSTOM_THEME_TOKEN_FIELDS = [
-  "background",
-  "surface",
-  "surface2",
-  "border",
-  "borderStrong",
-  "foreground",
-  "muted",
-  "primary",
-  "primaryForeground",
-  "primaryHover",
-  "accent",
-  "accentForeground",
-  "danger",
-  "info",
-  "online",
-  "offline",
-] as const;
-
-export type CustomThemeTokenField = (typeof CUSTOM_THEME_TOKEN_FIELDS)[number];
-
-export const CUSTOM_THEME_TOKEN_TO_CSS_VAR: Record<CustomThemeTokenField, string> = {
+/** The fields of a theme an admin made, and what each is called in the styles. */
+export const CUSTOM_THEME_TOKEN_TO_CSS_VAR = {
   background: "--background",
   surface: "--surface",
   surface2: "--surface-2",
@@ -113,17 +40,40 @@ export const CUSTOM_THEME_TOKEN_TO_CSS_VAR: Record<CustomThemeTokenField, string
   info: "--info",
   online: "--online",
   offline: "--offline",
-};
+} as const;
 
-/** Converts a CustomTheme row's hex fields (or any object with the same 16
- * field names) into a CSS-custom-property keyed object, e.g. for spreading
- * into a `style` prop or applying via `style.setProperty` in a loop. */
-export function customThemeFieldsToCssVars(fields: Record<CustomThemeTokenField, string>): Record<string, string> {
-  const vars: Record<string, string> = {};
-  for (const field of CUSTOM_THEME_TOKEN_FIELDS) {
-    vars[CUSTOM_THEME_TOKEN_TO_CSS_VAR[field]] = fields[field];
-  }
-  return vars;
+export type CustomThemeTokenField = keyof typeof CUSTOM_THEME_TOKEN_TO_CSS_VAR;
+
+export const CUSTOM_THEME_TOKEN_FIELDS = Object.keys(CUSTOM_THEME_TOKEN_TO_CSS_VAR) as CustomThemeTokenField[];
+
+export type ThemeColors = Record<CustomThemeTokenField, string>;
+
+/** Paper brighter than this is a light theme. It is where black and white text are equally easy to read. */
+const DAY_FROM = 0.18;
+
+/**
+ * Everything a theme made by an admin has to say in CSS: its sixteen colors,
+ * and what the built-in themes set for themselves but nobody should have to
+ * pick by hand.
+ */
+export function themeVariables(colors: ThemeColors): Record<string, string> {
+  const day = luminance(colors.background) > DAY_FROM;
+  const ink = (field: string) => moreReadable(field, colors.background, colors.foreground);
+  const hue = hueOf(colors.primary);
+  return {
+    ...Object.fromEntries(CUSTOM_THEME_TOKEN_FIELDS.map((field) => [CUSTOM_THEME_TOKEN_TO_CSS_VAR[field], colors[field]])),
+    "color-scheme": day ? "light" : "dark",
+    "--day": day ? "100%" : "0%",
+    "--on-info": ink(colors.info),
+    "--on-danger": ink(colors.danger),
+    // The meadows of the drawings have the main color. In blue they would look like a second lake.
+    ...(hue >= 200 && hue <= 290 ? { "--meadow": colors.online } : {}),
+  };
+}
+
+/** What stands in `data-theme` for a theme made by an admin. */
+export function customThemeKey(id: string): string {
+  return `c-${id}`;
 }
 
 export const TONES = ["neutral", "primary", "accent", "info", "warning", "danger"] as const;

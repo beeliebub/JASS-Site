@@ -1,259 +1,268 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 #
-# scripts/lib/common.sh — helpers shared by every setup/deploy mode (logging,
-# traps, prompt helpers, validators, secret generation, apt wrapper).
-#
-# This file is SOURCED, never executed. It is source-safe: beyond defining
-# functions (and the read-only color detection + a safe TMP_ENV_FILE default)
-# it has no top-level side effects. In particular it does NOT change shell
-# options and does NOT install traps — the sourcing entry point owns
-# `set -Eeuo pipefail` and opts into traps via install_cleanup_trap /
-# install_err_trap below.
-#
-# Everything here was extracted verbatim from scripts/vps-setup.sh during a
-# refactor (vps-setup.sh's copies were the more defensive of the two
-# VPS scripts' duplicated helpers). Do not "improve" bodies here without
-# checking both callers.
+# Shared by both halves of setup.sh: messages, questions, running a noisy
+# command quietly, and settings files. Sourced, never executed. Keep it working
+# with bash 3.2, the version macOS ships.
 
-# Guard against double-sourcing (setup.sh and the back-compat wrappers may
-# both source this).
-[[ -n "${_JASS_COMMON_LOADED:-}" ]] && return 0
-_JASS_COMMON_LOADED=1
-
-# ---------------------------------------------------------------------------
-# Logging helpers (colored if this is a terminal that supports it, plain
-# otherwise).
-# ---------------------------------------------------------------------------
-
-if [[ -t 1 ]] && command -v tput >/dev/null 2>&1 && [[ "$(tput colors 2>/dev/null || echo 0)" -ge 8 ]]; then
-  C_RESET="$(tput sgr0)"
-  C_RED="$(tput setaf 1)"
-  C_GREEN="$(tput setaf 2)"
-  C_YELLOW="$(tput setaf 3)"
-  C_BOLD="$(tput bold)"
+if [[ -t 1 && "$(tput colors 2>/dev/null || echo 0)" -ge 8 ]]; then
+  C_RESET="$(tput sgr0)" C_BOLD="$(tput bold)"
+  C_RED="$(tput setaf 1)" C_GREEN="$(tput setaf 2)" C_YELLOW="$(tput setaf 3)"
 else
-  C_RESET=""
-  C_RED=""
-  C_GREEN=""
-  C_YELLOW=""
-  C_BOLD=""
+  C_RESET="" C_BOLD="" C_RED="" C_GREEN="" C_YELLOW=""
 fi
 
-info()  { printf '%s[INFO]%s  %s\n' "$C_GREEN" "$C_RESET" "$*"; }
-warn()  { printf '%s[WARN]%s  %s\n' "$C_YELLOW" "$C_RESET" "$*" >&2; }
-error() { printf '%s[ERROR]%s %s\n' "$C_RED" "$C_RESET" "$*" >&2; }
-die()   { error "$*"; exit 1; }
-step()  { printf '\n%s==> %s%s\n' "$C_BOLD" "$*" "$C_RESET"; }
+say()     { printf '%s\n' "$*"; }
+heading() { printf '\n%s%s%s\n' "$C_BOLD" "$*" "$C_RESET"; }
+note()    { printf '  %sNote:%s %s\n' "$C_YELLOW" "$C_RESET" "$*"; }
+die() {
+  printf '\n%sSetup stopped.%s %s\n' "$C_RED" "$C_RESET" "$*" >&2
+  EXPLAINED=1
+  exit 1
+}
 
 # ---------------------------------------------------------------------------
-# Traps: clean up any half-written temp files, and on any *unexpected* failure
-# (one not already routed through `die`) print exactly which line blew up so
-# the user gets a pointer instead of a bare shell error. `die` uses exit, which
-# does not trigger ERR, so intentional failures don't double-print.
+# Leaving
+# ---------------------------------------------------------------------------
+
+EXPLAINED="" # set once a failure has been explained to the reader
+FAILED_AT=""
+WORK_DIR="$(mktemp -d)"
+LOG_FILE="setup.log"
+exec 3>&1 4>&2 # the screen; see finish
+
+finish() {
+  local status=$?
+  # Ctrl-C can end setup inside a step whose output goes to the log. What
+  # follows, such as a new password, has to reach the screen.
+  exec 1>&3 2>&4
+  stop_clock
+  rm -rf "$WORK_DIR"
+  # Whatever happens after the owner's account was made, its password must not
+  # be lost with it.
+  show_login
+  if (( status != 0 )) && [[ -z "$EXPLAINED" ]]; then
+    printf '\n%sSetup stopped before it was finished%s%s. It is safe to run ./setup.sh again.\n' \
+      "$C_RED" "$C_RESET" "${FAILED_AT:+ (at $FAILED_AT)}" >&2
+    say_if_offline >&2
+  fi
+}
+say_if_offline() { :; } # server.sh knows how to find out
+trap finish EXIT
+trap 'FAILED_AT="${BASH_SOURCE[0]##*/}:$LINENO"' ERR
+# Docker handles Ctrl-C by itself and then reports an ordinary failure. Without
+# this, setup would go on from there: build once more, or undo the update.
+trap 'exit 130' INT
+
+# ---------------------------------------------------------------------------
+# Running things
+# ---------------------------------------------------------------------------
+
+CLOCK_PID=""
+
+start_clock() {
+  local label="$1" since=$SECONDS
+  if [[ ! -t 1 ]]; then
+    printf '  %s...\n' "$label"
+    return
+  fi
+  (
+    while true; do
+      printf '\r  %s... %d:%02d ' "$label" $(((SECONDS - since) / 60)) $(((SECONDS - since) % 60))
+      sleep 1
+    done
+  ) &
+  CLOCK_PID=$!
+}
+
+stop_clock() {
+  [[ -n "$CLOCK_PID" ]] || return 0
+  # KILL, because bash prints an internal error when TERM reaches a background
+  # shell that has only just started.
+  kill -KILL "$CLOCK_PID" 2>/dev/null || true
+  wait "$CLOCK_PID" 2>/dev/null || true
+  CLOCK_PID=""
+  printf '\r\033[K'
+}
+
+result() { printf '  %s: %s%s%s\n' "$1" "$2" "$3" "$C_RESET"; }
+
+# quietly <label> <command...>: one line on screen, the details in setup.log.
+# When the command fails, the end of its output is shown and its status is
+# returned.
 #
-# Traps are NOT installed at source time — the entry point calls
-# install_cleanup_trap / install_err_trap explicitly.
-# ---------------------------------------------------------------------------
-
-TMP_ENV_FILE=""
-_cleanup() {
-  [[ -n "${TMP_ENV_FILE:-}" && -e "${TMP_ENV_FILE:-}" ]] && rm -f "$TMP_ENV_FILE"
-  return 0
+# A function passed to this must write `|| return 1` after each command that
+# matters: bash ignores `set -e` inside a function whose result is checked.
+quietly() {
+  local label="$1" status=0
+  shift
+  printf '\n=== %s\n' "$label" >>"$LOG_FILE"
+  LOG_START=$(($(wc -c <"$LOG_FILE") + 1))
+  start_clock "$label"
+  "$@" >>"$LOG_FILE" 2>&1 </dev/null || status=$?
+  stop_clock
+  if ((status == 0)); then
+    result "$label" "$C_GREEN" "done"
+  else
+    result "$label" "$C_RED" "failed"
+    step_output | tr -d '\r' | grep . | tail -n 15 | sed 's/^/    | /' || true
+    say "    (more in $PWD/$LOG_FILE)"
+  fi
+  return "$status"
 }
 
-install_cleanup_trap() {
-  # Installs the EXIT trap that removes a half-written $TMP_ENV_FILE. Needed
-  # by any mode that writes an env file (provisioning, local dev).
-  trap _cleanup EXIT
+# twice <command...>: downloads can fail over a moment's trouble.
+twice() {
+  "$@" && return 0
+  printf '\nThat failed. Trying once more.\n\n'
+  sleep 15
+  "$@"
 }
 
-install_err_trap() {
-  # install_err_trap <script-name> — installs the ERR trap, naming the entry
-  # point in the failure message. The name is expanded once, now (it comes
-  # from our own entry-point scripts, never from user input); ${LINENO} and
-  # $rc stay single-quoted so they expand when the trap fires.
-  local script_name="$1"
-  # SC2064: early expansion of script_name is intentional (it names the entry
-  #   point in the message). SC2154: rc IS assigned by the `rc=$?` at the start
-  #   of the same trap body — shellcheck just can't see across the quote splice.
-  # shellcheck disable=SC2064,SC2154
-  trap 'rc=$?; error "'"$script_name"' hit an unexpected failure at line ${LINENO} (exit ${rc}). Nothing here is destructive; the script is safe to re-run once the cause above is resolved."' ERR
-}
+# What the last quiet step wrote.
+step_output() { tail -c "+$LOG_START" "$LOG_FILE"; }
 
-# ---------------------------------------------------------------------------
-# xtrace guards. These scripts never enable `set -x`, but if someone runs one
-# as `bash -x ...` we must not leak the AUTH_SECRET or the OWNER
-# password into the trace. hide_xtrace/restore_xtrace bracket the sensitive
-# sections and are no-ops when xtrace is off.
-# ---------------------------------------------------------------------------
-
-hide_xtrace() {
-  case $- in
-    *x*) __XTRACE_ON=1; set +x ;;
-    *)   __XTRACE_ON=0 ;;
-  esac
-}
-restore_xtrace() {
-  [[ "${__XTRACE_ON:-0}" == 1 ]] && set -x
-  return 0
+# Lets a failed or half-finished run be told apart from this one.
+start_log() {
+  (umask 077 && : >"$LOG_FILE")
 }
 
 # ---------------------------------------------------------------------------
-# Prompt helpers. Every read is EOF-safe: with piped/redirected/closed stdin
-# (cron, CI, `curl | bash`) a read returns immediately instead of hanging, and
-# prompts that have a sane default fall back to it. Prompts that require a
-# human with no safe default (the OWNER email/password) fail fast with a clear
-# message rather than looping or proceeding with an empty value.
+# Questions
 # ---------------------------------------------------------------------------
+
+# ask <question> <suggestion> <check...>: puts the answer in REPLY. The check
+# may tidy REPLY up; when it returns 1 it has said what is wrong, and the
+# question is asked again.
+ask() {
+  local question="$1" suggestion="$2" ended=""
+  shift 2
+  while true; do
+    read -r -p "  $question${suggestion:+ [$suggestion]}: " REPLY || ended=1
+    [[ -z "$ended" ]] || printf '\n'
+    REPLY="${REPLY:-$suggestion}"
+    if "$@"; then return 0; fi
+    # Without a terminal there is nobody to ask again.
+    [[ -z "$ended" ]] || die "It needs an answer to: $question"
+  done
+}
 
 ask_yes_no() {
-  # ask_yes_no "prompt" "default(Y|N)" -> 0 (yes) or 1 (no)
-  local prompt="$1" default="${2:-N}" reply suffix
-  suffix="[y/N]"
-  [[ "$default" =~ ^[Yy]$ ]] && suffix="[Y/n]"
-  if ! read -r -p "$prompt $suffix: " reply; then
-    reply=""
-    printf '\n' >&2
-  fi
-  reply="${reply:-$default}"
-  [[ "$reply" =~ ^[Yy]$ ]]
+  # ask_yes_no <question> <Y|N>: 0 for yes, 1 for no
+  local answer hint="[y/N]"
+  [[ "$2" == Y ]] && hint="[Y/n]"
+  read -r -p "  $1 $hint: " answer || printf '\n'
+  [[ "${answer:-$2}" =~ ^[Yy] ]]
 }
 
-prompt_default() {
-  # prompt_default "prompt" "default" -> echoes the chosen value (default on EOF)
-  local prompt="$1" default="$2" reply
-  if ! read -r -p "$prompt [$default]: " reply; then
-    reply=""
-    printf '\n' >&2
-  fi
-  printf '%s' "${reply:-$default}"
-}
-
-prompt_validated() {
-  # prompt_validated "prompt" "default" "regex" "errmsg" -> echoes a value that
-  # matches <regex>. Re-prompts on invalid input. Callers must pass a <default>
-  # that itself matches <regex>, so that under non-interactive stdin (where
-  # every read yields the default) this cannot loop forever.
-  local prompt="$1" default="$2" regex="$3" errmsg="$4" reply
-  while true; do
-    reply="$(prompt_default "$prompt" "$default")"
-    if [[ "$reply" =~ $regex ]]; then
-      printf '%s' "$reply"
-      return 0
-    fi
-    error "$errmsg (got: '$reply')."
-  done
-}
-
-is_valid_port() {
-  # 1-65535, base-10 (guard against octal interpretation of a leading zero).
-  local p="$1"
-  [[ "$p" =~ ^[0-9]+$ ]] || return 1
-  (( 10#$p >= 1 && 10#$p <= 65535 )) || return 1
-  return 0
-}
-
-validate_domain() {
-  local d="$1"
-  [[ -n "$d" ]] || die "--domain must not be empty."
-  if [[ "$d" =~ [[:space:]] ]]; then
-    die "--domain must not contain whitespace (got: '$d')."
-  fi
-  if [[ "$d" == -* ]]; then
-    die "--domain must not start with '-' (got: '$d') — that looks like a misplaced flag, not a domain."
-  fi
-  # Hostname shape: dot-separated labels of letters/digits/hyphens (no leading
-  # or trailing hyphen per label, labels <= 63 chars), at least two labels.
-  # This also implicitly rejects '/', '&', '$', backticks, quotes, etc. — none
-  # of which are in the allowed character class — so the value is safe to drop
-  # into a Caddyfile and .env without any further escaping.
-  local re='^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$'
-  [[ "$d" =~ $re ]] || die "--domain '$d' is not a valid hostname. Expected something like 'example.com' (letters, digits, hyphens and dots only; no spaces, slashes, or other special characters)."
-}
-
-set_env_var() {
-  # set_env_var <file> <key> <value>  — replaces KEY=... if present, else appends.
-  local file="$1" key="$2" value="$3" escaped
-  escaped="$(printf '%s' "$value" | sed -e 's/[\/&]/\\&/g')"
-  if grep -qE "^${key}=" "$file"; then
-    sed -i "s/^${key}=.*/${key}=\"${escaped}\"/" "$file"
-  else
-    printf '%s="%s"\n' "$key" "$value" >>"$file"
-  fi
-}
-
-generate_auth_secret() {
-  # Prefer host node; fall back to a throwaway container if node isn't on
-  # the host (Docker is guaranteed to be installed by the time this runs).
-  if command -v node >/dev/null 2>&1; then
-    node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
-  else
-    $DOCKER_BIN run --rm node:20-bookworm-slim \
-      node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
-  fi
-}
-
-# ---------------------------------------------------------------------------
-# Compose container-state helpers, shared by vps-provision.sh (provisioning)
-# and vps-deploy.sh (redeploy). Both invoke compose via ${DOCKER_BIN:-docker}
-# so provisioning's possible "sudo docker" (set when the invoking user was
-# just added to the docker group and hasn't re-logged-in yet) is respected;
-# deploy mode never sets DOCKER_BIN, so this defaults to plain "docker" there.
-# ---------------------------------------------------------------------------
-
-# compose_service_state <service> — echoes the docker lifecycle state
-# (running|restarting|exited|created|dead|...) of the first container backing
-# the given compose service, or an empty string if no container exists yet.
-# Never fails (so it's safe to call under `set -e`).
-compose_service_state() {
-  local service="$1" cid
-  cid="$(${DOCKER_BIN:-docker} compose ps -q "$service" 2>/dev/null | head -n1 || true)"
-  [[ -n "$cid" ]] || return 0
-  ${DOCKER_BIN:-docker} inspect -f '{{.State.Status}}' "$cid" 2>/dev/null || true
-}
-
-# wait_for_service_running <service> <timeout_seconds>
-# Returns 0 once the service's container is 'running'. Returns 2 if it enters
-# a terminal/crash-loop state (exited/dead/restarting), 1 if it never comes up
-# within the timeout. Emits a clear error in the failure cases.
-wait_for_service_running() {
-  local service="$1" timeout="$2" waited=0 state=""
-  while (( waited < timeout )); do
-    state="$(compose_service_state "$service")"
-    case "$state" in
-      running)
-        return 0
-        ;;
-      restarting|exited|dead)
-        error "The '$service' container is in state '$state' — it looks like it's crash-looping or failed to start."
-        return 2
-        ;;
-    esac
-    sleep 1
-    waited=$((waited + 1))
-  done
-  error "The '$service' container did not reach state 'running' within ${timeout}s (last state: '${state:-none}')."
+check_choice() {
+  # check_choice <highest number>
+  [[ "$REPLY" =~ ^[0-9]{1,3}$ ]] && ((10#$REPLY >= 1 && 10#$REPLY <= $1)) && return 0
+  say "  Please type a number from 1 to $1."
   return 1
 }
 
-run_apt() {
-  # Wrapper around `sudo apt-get <args>` with retry+backoff, because a fresh
-  # VPS's background unattended-upgrades can transiently hold
-  # /var/lib/dpkg/lock-frontend and make an otherwise-fine install fail. Uses
-  # DEBIAN_FRONTEND=noninteractive so a package's config prompt can never hang
-  # this script. Worst case ~5+10+20+40 = 75s of backoff before giving up.
-  local attempt=1 max=5 delay=5
+# The same rules as userCreateSchema (lib/validation/users.ts), which has the
+# last word. Checked here too, so a typo shows up now instead of at the end.
+check_email() {
+  local pattern="^[A-Za-z0-9_'+.-]*[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$"
+  [[ "$REPLY" =~ $pattern && "$REPLY" != .* && "$REPLY" != *..* && ${#REPLY} -le 200 ]] && return 0
+  say "  That does not look like an email address, such as name@example.com."
+  return 1
+}
+
+random_text() {
+  # Without 0/O and 1/l/I, because people copy this by hand.
+  head -c 2048 /dev/urandom | LC_ALL=C tr -dc 'A-HJ-NP-Za-km-z2-9' | cut -c "1-$1"
+}
+
+# ---------------------------------------------------------------------------
+# The owner's account (scripts/lib/owner-account.ts does the work)
+# ---------------------------------------------------------------------------
+
+# The emails that "owner-account.ts show" prints, without anything a library may
+# have to say.
+only_owners() { sed -n 's/^owner: //p'; }
+
+OWNER_EMAIL=""
+OWNER_PASSWORD=""
+PASSWORD_WAS_MADE_UP=""
+LOGIN_URL="" # set while there is a login to show
+
+ask_password() {
+  local again
+  set +x # a trace of this script must not show the password
   while true; do
-    if sudo DEBIAN_FRONTEND=noninteractive apt-get "$@"; then
+    IFS= read -r -s -p "  Password, 8 characters or more [Enter: make one for me]: " OWNER_PASSWORD || true
+    printf '\n'
+    if [[ -z "$OWNER_PASSWORD" ]]; then
+      OWNER_PASSWORD="$(random_text 16)"
+      PASSWORD_WAS_MADE_UP=1
       return 0
     fi
-    if (( attempt >= max )); then
-      die "'apt-get $*' failed after ${max} attempts. If another process holds the dpkg lock, check 'sudo lsof /var/lib/dpkg/lock-frontend' (often unattended-upgrades) and re-run; otherwise the error above is a real apt failure."
+    if ((${#OWNER_PASSWORD} < 8 || ${#OWNER_PASSWORD} > 200)); then
+      say "  Please use 8 to 200 characters."
+      continue
     fi
-    warn "'apt-get $*' failed (attempt ${attempt}/${max}) — another process may hold the dpkg/apt lock (unattended-upgrades?). Retrying in ${delay}s..."
-    sleep "$delay"
-    attempt=$(( attempt + 1 ))
-    delay=$(( delay * 2 ))
+    IFS= read -r -s -p "  The same password again: " again || true
+    printf '\n'
+    [[ "$OWNER_PASSWORD" == "$again" ]] && return 0
+    say "  Those two were different. Please try again."
   done
 }
+
+ask_owner() {
+  # ask_owner <suggested email>
+  local suggestion="$1"
+  REPLY="$suggestion"
+  check_email >/dev/null || suggestion=""
+  heading "Your owner account"
+  say "  You log in with it to edit the site and to make accounts for others."
+  ask "Email" "$suggestion" check_email
+  OWNER_EMAIL="$REPLY"
+  ask_password
+}
+
+# Kept until it has been shown, which happens even if a later step fails.
+remember_login() { LOGIN_URL="$1"; }
+
+show_login() {
+  [[ -n "$LOGIN_URL" ]] || return 0
+  heading "Your login"
+  say "  Page:      $LOGIN_URL"
+  say "  Email:     $OWNER_EMAIL"
+  if [[ -n "$PASSWORD_WAS_MADE_UP" ]]; then
+    say "  Password:  $C_BOLD$OWNER_PASSWORD$C_RESET   (write it down: it is not shown again)"
+  else
+    say "  Password:  the one you chose"
+  fi
+  LOGIN_URL=""
+}
+
+# ---------------------------------------------------------------------------
+# Settings files
+# ---------------------------------------------------------------------------
+
+env_value() {
+  # env_value <file> <key>: with or without quotes
+  sed -n -e "s/^$2=\"\(.*\)\"\$/\1/p" -e t -e "s/^$2='\(.*\)'\$/\1/p" -e t -e "s/^$2=\(.*\)\$/\1/p" "$1" | tail -n 1
+}
+
+set_env_value() {
+  # set_env_value <file> <key> <value>: in place, so it stays under its comment
+  local file="$1" key="$2" value="$3" line found=""
+  (
+    umask 077
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      if [[ "$line" == "$key="* ]]; then
+        line="$key=\"$value\""
+        found=1
+      fi
+      printf '%s\n' "$line"
+    done <"$file" >"$file.tmp"
+    [[ -n "$found" ]] || printf '%s="%s"\n' "$key" "$value" >>"$file.tmp"
+  )
+  mv "$file.tmp" "$file"
+}
+
+random_secret() { head -c 32 /dev/urandom | base64; }

@@ -1,33 +1,28 @@
-import { apiSuccess, badRequest, internalError, rateLimited, unauthorized, validationError } from "@/lib/api-response";
+import { apiSuccess, internalError, rateLimited, unauthorized } from "@/lib/api-response";
 import { requireAdmin } from "@/lib/auth-guard";
-import { getClientIp } from "@/lib/request-ip";
+import { configuredServer, pingServer } from "@/lib/mc-status";
 import { checkIpRateLimit } from "@/lib/rate-limit";
-import { testServerStatusFor } from "@/lib/mc-status";
+import { readBody } from "@/lib/request-body";
+import { getClientIp } from "@/lib/request-ip";
 import { serverTargetSchema } from "@/lib/validation/server-status";
 
-export async function POST(request: Request) {
+/** Lets an admin try out an address before it goes on a page. */
+export async function POST(req: Request) {
   if (!(await requireAdmin())) return unauthorized();
+  if (!checkIpRateLimit(`server-status-test:${getClientIp(req)}`)) return rateLimited();
 
-  if (!checkIpRateLimit(`server-status-test:${getClientIp(request)}`)) return rateLimited();
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return badRequest("Request body must be valid JSON.");
-  }
-
-  const parsed = serverTargetSchema.safeParse(body);
-  if (!parsed.success) return validationError(parsed.error);
+  const body = await readBody(req, serverTargetSchema);
+  if (body instanceof Response) return body;
 
   try {
-    const result = await testServerStatusFor(parsed.data);
-    return apiSuccess({
-      status: result.status,
-      classification: result.status.online ? "online" : result.failure?.reason.replaceAll("-", "_") ?? "unknown",
-      error: result.failure?.message ?? null,
-    });
+    // Only the owner of the machine decides about addresses inside its own
+    // network, by naming one in the environment. For anyone else this would
+    // be a way to look around in there.
+    const own = configuredServer();
+    const isOwn = own?.host === body.host && own.port === body.port;
+    const { status, failure } = await pingServer(body, { publicOnly: !isOwn });
+    return apiSuccess({ status, classification: failure?.reason ?? status.state, error: failure?.message ?? null });
   } catch (error) {
-    return internalError(error);
+    return internalError(error, "testing a server's address");
   }
 }

@@ -1,42 +1,55 @@
 import type { Metadata } from "next";
-import { prisma } from "@/lib/prisma";
-import { getPageBySlug } from "@/lib/content";
-import { ResourcePackView } from "@/components/resource/resource-pack-view";
-import { ResourcePackAdmin } from "@/components/resource/resource-pack-admin";
 import { SiteChrome } from "@/components/pages/site-chrome";
-import { formatPageTitle, siteConfig } from "@/lib/site-config";
-import { getSiteSettings } from "@/lib/site-settings";
+import { PackAdminPart } from "@/components/resource/pack-admin-part";
+import { PackDownload } from "@/components/resource/pack-download";
+import { getPageBySlug } from "@/lib/content";
+import { resolvePageTheme } from "@/lib/custom-themes";
+import { describePage } from "@/lib/page-metadata";
+import { viewerIsAdmin } from "@/lib/session";
+import { siteConfig } from "@/lib/site-config";
+import { siteUrl } from "@/lib/site-url";
+import { getPacks } from "@/lib/uploads";
+import { parseHeaderContent } from "@/lib/validation/pages";
+
+/** Every site has this page from the start, under the bare word "Resource". That stands for: nobody has named it yet. */
+const titleOf = (page: { title: string } | null) => (page && page.title !== "Resource" ? page.title : "Resource pack");
 
 export async function generateMetadata(): Promise<Metadata> {
   const page = await getPageBySlug("resource");
-  const settings = await getSiteSettings();
-  return {
-    title: page ? formatPageTitle(page.title, settings.pageTitleSuffix ?? siteConfig.name) : "Resource",
-    description: "Download JASS resource packs and get server.properties snippets to auto-apply them.",
-  };
+  return describePage({ title: titleOf(page), description: page?.metaDescription?.trim() || `Download the ${siteConfig.name} resource pack.`, path: "/resource" });
 }
 
-// Same fallback pattern as app/layout.tsx's siteUrl -- see that file for why
-// the real MC server's domain is used as a placeholder until a dedicated
-// website domain exists.
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://justasimpleserver.net";
-
 export default async function ResourcePackPage() {
-  const packs = await prisma.resourcePack.findMany({ orderBy: { uploadedAt: "desc" } });
-  const packSummaries = packs.map((pack) => ({
-    id: pack.id,
-    filename: pack.filename,
-    size: pack.size,
-    sha1: pack.sha1,
-    uuid: pack.uuid,
-    uploadedAt: pack.uploadedAt.toISOString(),
-    downloadUrl: `${siteUrl}/api/resource-pack/${pack.id}`,
-  }));
+  const [page, packs, isAdmin] = await Promise.all([getPageBySlug("resource"), getPacks(), viewerIsAdmin()]);
+  const theme = page ? await resolvePageTheme(page) : undefined;
 
   return (
-    <SiteChrome theme={null} customThemeTokens={null}>
-      <ResourcePackView packs={packSummaries} />
-      <ResourcePackAdmin siteUrl={siteUrl} />
+    <SiteChrome theme={theme} headerContent={parseHeaderContent(page?.headerContent)}>
+      <section className="cover tone-neutral">
+        <div className="wrap">
+          <div className="cover__text">
+            <p className="cover__kind">Minecraft: Java Edition</p>
+            <h1>{titleOf(page)}</h1>
+            <p className="cover__lead">It changes how Minecraft looks and sounds while you play on this server.</p>
+          </div>
+        </div>
+      </section>
+      <PackDownload pack={packs.find(({ missing }) => !missing)} />
+      {isAdmin && (
+        <PackAdminPart
+          packs={packs.map(({ id, filename, size, uploadedAt, sha1, uuid, active, missing }) => ({
+            id,
+            filename,
+            size,
+            uploadedAt: uploadedAt.toISOString(),
+            sha1,
+            uuid,
+            active,
+            downloadUrl: `${siteUrl()}/api/resource-pack/${id}`,
+            missing,
+          }))}
+        />
+      )}
     </SiteChrome>
   );
 }

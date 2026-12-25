@@ -1,39 +1,22 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
-import { Container } from "@/components/container";
-import { prisma } from "@/lib/prisma";
 import { UsersAdmin } from "@/components/admin/users-admin";
+import { prisma } from "@/lib/prisma";
+import { isOwnerRole } from "@/lib/roles";
+import { getSession } from "@/lib/session";
+import { siteUrl } from "@/lib/site-url";
 
-export const metadata = { title: "Users — Admin" };
+export const metadata: Metadata = { title: "Accounts — Admin" };
 
-export default async function AdminUsersPage() {
-  const session = await auth();
+export default async function AccountsPage() {
+  const session = await getSession();
   if (!session?.user) redirect("/login");
-  // OWNER-only, same defense-in-depth posture as every other gate in this
-  // app: the route itself enforces this independently of the /api/users/**
-  // handlers (which also each start with requireOwner()) and of
-  // app/admin/page.tsx only showing this card to OWNERs.
-  if (session.user.role !== "OWNER") redirect("/admin");
+  // The routes behind this page check it again for themselves.
+  if (!isOwnerRole(session.user.role)) redirect("/admin");
 
-  const users = await prisma.user.findMany({
-    select: { id: true, email: true, name: true, role: true, createdAt: true },
+  const accounts = await prisma.user.findMany({
+    select: { id: true, email: true, name: true, role: true },
     orderBy: { createdAt: "asc" },
   });
-
-  return (
-    <Container className="flex flex-1 flex-col gap-6 py-16">
-      <div className="flex flex-col gap-1.5">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">Users</h1>
-        <p className="text-sm text-muted">
-          OWNER and ADMIN accounts both get full site-editing rights. Only an OWNER can manage accounts here -- and
-          can&apos;t demote/delete themselves or the last remaining OWNER.
-        </p>
-      </div>
-
-      <UsersAdmin
-        initialUsers={users.map((u) => ({ ...u, createdAt: u.createdAt.toISOString() }))}
-        currentUserId={session.user.id}
-      />
-    </Container>
-  );
+  return <UsersAdmin accounts={accounts} ownId={session.user.id} signInUrl={`${siteUrl()}/login`} />;
 }

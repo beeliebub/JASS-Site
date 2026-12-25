@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 
 type EditModeContextValue = {
   /** True only when the viewer is an admin AND has flipped the toggle on. */
@@ -9,6 +10,8 @@ type EditModeContextValue = {
   isAdmin: boolean;
   /** False when the OWNER has engaged the site-wide content-editing lock. */
   editingEnabled: boolean;
+  /** True while the page is being switched between its two forms. */
+  switching: boolean;
   toggle: () => void;
 };
 
@@ -31,16 +34,24 @@ export function EditModeProvider({
   editingEnabled: boolean;
   children: ReactNode;
 }) {
+  const router = useRouter();
   const [enabled, setEnabled] = useState(false);
+  const [switching, startSwitch] = useTransition();
 
+  // Fresh data in both directions: editing starts from what is stored now, not from what was stored when the
+  // page was opened, and leaving edit mode shows the finished page only once it contains the latest changes.
   const toggle = useCallback(() => {
     if (!isAdmin || !editingEnabled) return;
-    setEnabled((v) => !v);
-  }, [isAdmin, editingEnabled]);
+    startSwitch(() => {
+      // Without a connection a refresh would replace the page, and every unsaved text on it, with the browser's error page.
+      if (navigator.onLine) router.refresh();
+      setEnabled((v) => !v);
+    });
+  }, [isAdmin, editingEnabled, router]);
 
   const value = useMemo<EditModeContextValue>(
-    () => ({ editMode: isAdmin && editingEnabled && enabled, isAdmin, editingEnabled, toggle }),
-    [isAdmin, editingEnabled, enabled, toggle],
+    () => ({ editMode: isAdmin && editingEnabled && enabled, isAdmin, editingEnabled, switching, toggle }),
+    [isAdmin, editingEnabled, enabled, switching, toggle],
   );
 
   return <EditModeContext.Provider value={value}>{children}</EditModeContext.Provider>;

@@ -1,31 +1,42 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
-import { Container } from "@/components/container";
-import { getPages } from "@/lib/content";
+import { PagesAdmin } from "@/components/admin/pages/pages-admin";
+import { getNavTree, getPages, PROGRAM_PAGES } from "@/lib/content";
 import { getCustomThemes } from "@/lib/custom-themes";
-import { PagesAdmin } from "@/components/admin/pages-admin";
+import { navItemHref, pagePath } from "@/lib/routes";
+import { getSession } from "@/lib/session";
+import { parseHeaderContent } from "@/lib/validation/pages";
 
-export const metadata = { title: "Pages — Admin" };
+export const metadata: Metadata = { title: "Pages — Admin" };
 
-export default async function AdminPagesPage() {
-  const session = await auth();
+/** `?settings=` names the page whose settings are open. Pages in edit mode lead there. */
+export default async function AdminPagesPage({ searchParams }: { searchParams: Promise<{ settings?: string | string[] }> }) {
+  const session = await getSession();
   if (!session?.user) redirect("/login");
 
-  const [pages, customThemes] = await Promise.all([getPages(), getCustomThemes()]);
+  const [{ settings }, pages, menu, ownThemes] = await Promise.all([searchParams, getPages(), getNavTree(), getCustomThemes()]);
+  const inMenu = new Set(menu.flatMap((entry) => [entry, ...entry.children]).map(navItemHref));
 
   return (
-    <Container className="flex flex-1 flex-col gap-6 py-16">
-      <div className="flex flex-col gap-1.5">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">Pages</h1>
-        <p className="text-sm text-muted">
-          Home/Rules/Wiki/News are protected — they can&apos;t be deleted or have their slug changed, but every
-          block on them is still editable. New pages start empty; add blocks to them from the page itself in edit
-          mode. Header content is optional and appears between the logo and desktop navigation. Any page can also
-          be configured as a redirect to an internal path or absolute HTTP(S) URL; protected pages cannot redirect.
-        </p>
-      </div>
-
-      <PagesAdmin initialPages={pages} initialCustomThemes={customThemes} />
-    </Container>
+    <PagesAdmin
+      pages={pages
+        .filter(({ slug }) => !PROGRAM_PAGES.includes(slug))
+        .map(({ id, slug, title, metaDescription, published, protected: builtIn, theme, customThemeId, headerContent, redirectUrl, _count }) => ({
+          id,
+          slug,
+          title,
+          metaDescription,
+          published,
+          protected: builtIn,
+          theme,
+          customThemeId,
+          headerContent: parseHeaderContent(headerContent),
+          redirectUrl,
+          menuEntries: _count.navItems,
+          inMenu: inMenu.has(pagePath(slug)),
+        }))}
+      ownThemes={ownThemes.map(({ id, name }) => ({ id, name }))}
+      opened={typeof settings === "string" ? settings : undefined}
+    />
   );
 }

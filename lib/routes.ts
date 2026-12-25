@@ -1,17 +1,16 @@
 /**
  * Pure URL-mapping helpers with no DB import -- kept separate from
  * lib/content.ts (which pulls in the Prisma client, and therefore
- * better-sqlite3/node built-ins) specifically so client components like
- * components/site-header.tsx can import them without dragging a
- * server-only dependency chain into the client bundle.
+ * better-sqlite3/node built-ins) so that client components, such as the
+ * windows under /admin, can import them.
  */
 
+import { isPageSlug, isReservedForRoutes } from "@/lib/page-slug";
+
 /** Maps a Page's `slug` to the URL it actually renders at. The "home" sentinel
- * slug renders at "/" (see app/page.tsx); every other slug (including the
- * other 3 protected pages, whose slugs equal their static route segment)
- * renders at "/{slug}" via either its own static route file or the
- * app/[...slug] catch-all. The Wiki page has its own static route, while the
- * legacy /features route redirects to it. */
+ * slug renders at "/" (see app/page.tsx), every other one at "/{slug}": the
+ * fixed pages through a route file of their own, all others through
+ * app/[...slug]. */
 export function pagePath(slug: string): string {
   return slug === "home" ? "/" : `/${slug}`;
 }
@@ -66,4 +65,17 @@ export function navItemHref(item: { href: string | null; page: { slug: string } 
   if (item.href) return item.href;
   if (item.page) return pagePath(item.page.slug);
   return "#";
+}
+
+/** The page of this site a link leads to, by its slug; null for everything that can't be one. */
+export function pageSlugOf(href: string): string | null {
+  const path = /^\/([^?#]*?)\/?(?:[?#].*)?$/.exec(href)?.[1];
+  if (path === "") return "home";
+  return path !== undefined && isPageSlug(path) ? path : null;
+}
+
+/** Whether a link leads to a page of this site that visitors can't open, because it is hidden or gone. `open` holds the addresses of those they can. */
+export function leadsNowhere(href: string, open: ReadonlySet<string>): boolean {
+  const slug = pageSlugOf(href);
+  return slug !== null && slug !== "home" && !isReservedForRoutes(slug) && !open.has(slug);
 }

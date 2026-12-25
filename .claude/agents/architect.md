@@ -36,22 +36,27 @@ per-model comments in `prisma/schema.prisma`) before proposing anything:
 
 - **Next.js 16 App Router, TypeScript, Tailwind v4.** Server components fetch; client components are
   marked `"use client"` and receive plain serializable props. Middleware is `proxy.ts` (not
-  `middleware.ts`) and only guards `/admin/**` and `/login`.
+  `middleware.ts`): it gives every page its security policy, and guards `/admin/**` and `/login`.
 - **Prisma 7 on SQLite**, with an explicit driver adapter (`@prisma/adapter-better-sqlite3`) wired in
   `lib/prisma.ts`, and config in `prisma.config.ts`. The generated client lives in
   `app/generated/prisma` and is gitignored.
 - **Auth.js v5** (`auth.ts`), JWT sessions refreshed from the live user row for role, email, and
   name on each authenticated callback, plus a single Credentials provider with bcrypt and an
   in-memory rate limiter (`lib/rate-limit.ts`). A missing row ends the session; a lookup failure
-  logs and retains the token. Two roles, `OWNER` and `ADMIN`; `OWNER` is a strict superset.
+  logs and retains the token. Three roles: `OWNER` is a strict
+  superset of `ADMIN`, and `DEVELOPER` has the rights of `OWNER` (`lib/roles.ts`).
 - **`lib/` is the data and policy layer.** Each module owns one cross-cutting concern and is the only
   place its rule is expressed:
   | Module | Owns |
   |---|---|
-  | `lib/auth-guard.ts` | `requireAdmin` / `requireOwner` / `requireEditingEnabled` / `isAdminRole` |
+  | `lib/roles.ts` | what each role includes: `isAdminRole` / `isOwnerRole` / `panelRole` |
+  | `lib/auth-guard.ts` | `requireAdmin` / `requireOwner` / `requireEditingEnabled` |
   | `lib/api-response.ts` | the `{ data }` / `{ error: { code, message, details } }` envelope |
   | `lib/validation/**` | every request schema (Zod v4), plus `parseBlockData` and the dynamic block-definition schema builder |
-  | `lib/audit-log.ts` | entity snapshots, `recordAuditLog`, and every undo handler |
+  | `lib/request-body.ts`, `lib/change-response.ts` | reading a request, and changing something: transaction, history entry, revalidation, answer |
+  | `lib/audit-log.ts`, `lib/audit-entities.ts`, `lib/audit-undo.ts` | entity snapshots and `recordAuditLog`; how each kind of thing is read, put back and removed as a whole; undo |
+  | `lib/ordering.ts`, `lib/revision.ts` | every write to an `order` column; the fingerprints that keep two editors from overwriting each other |
+  | `lib/wiki-entrance/**` | the entrance through which an assistant keeps the wiki up to date (`/api/wiki`) |
   | `lib/content.ts` / `lib/site-settings.ts` | server-only reads, with fallbacks so a missing row never crashes a page |
   | `lib/uploads.ts` | content-addressed filesystem paths, re-validated at every call |
   | `lib/routes.ts` | pure URL mapping with **no Prisma import**, so client components can use it |
@@ -60,14 +65,14 @@ per-model comments in `prisma/schema.prisma`) before proposing anything:
   types live in `BlockDefinition` + `BlockFieldDefinition` and render either from a fixed layout
   template or from a raw `htmlTemplate`. The visitor route is `app/[...slug]/page.tsx`, which supports
   one-to-three-segment custom paths and optional cycle-checked page redirects. `components/pages/page-renderer.tsx`
-  is the server prefetch and parse boundary; `components/blocks/registry.tsx` maps
-  a type to its component. Wiki blocks use published page-reference prefetching and Prisma-free link
-  enhancement.
+  is the server prefetch and parse boundary. `components/blocks/block-view.tsx` maps a type to the view
+  visitors get as finished HTML; `components/blocks/block-editors.ts` maps it to its editor, which only
+  browsers of admins in edit mode load.
 - **`RuleSection`/`Feature`/`Post` rows are owned by a specific block** via `blockId` and cascade with
   it. `postDisplay` is the deliberate exception: it selects other blocks' posts by tag, site-wide.
 - **There is no DI framework.** Dependencies are plain module imports. A test runner (vitest) exists
-  but is used narrowly -- direct contract tests for a handful of security-sensitive route handlers, not
-  a project-wide suite (see `app/api/panel/identity/route.test.ts`); most verification is still
+  but is used narrowly -- contract tests for security gates and for what keeps data intact, not a
+  project-wide suite (see `app/api/panel/identity/route.test.ts`); most verification is still
   typecheck, lint, `next build`, and a manual pass against `npm run dev`.
 
 ## Architecture Review Process
@@ -105,25 +110,26 @@ Zod validation — follow that precedent when the shape is fixed and validated.
 
 ### Every mutation is a guarded, audited, revalidating transaction
 A new write path is not designed until you have named its role gate, whether the editing lock applies,
-its Zod schema, its audit entity type and snapshot helper, and the path it revalidates.
+its Zod schema, its audit entity type and snapshot helper, and what happens when two people do it at once.
 
 ### The server/client boundary is load-bearing
 Anything reachable from a client component must not import Prisma, directly or transitively —
 `better-sqlite3` in the client bundle breaks the build. This is why `lib/routes.ts` is split from
-`lib/content.ts` and why `lib/validation/nav-items.ts` is split from `lib/validation/pages.ts`.
-Design new shared modules with that split in mind from the start rather than discovering it at build
-time.
+`lib/content.ts` and `lib/audit-entity-types.ts` from `lib/audit-log.ts`. What every visitor's browser
+loads must not import `lib/validation/**` either, because Zod comes along; that is why
+`lib/block-types.ts` and `lib/page-slug.ts` stand on their own. Design new shared modules with that split
+in mind from the start rather than discovering it at build time.
 
 ### Design for the other database
-The live site runs against a different SQLite file, updated by `prisma migrate deploy` +
-`npm run db:seed -- --pages-only`. Every schema decision needs an answer for "what happens to rows
-that already exist there." Additive columns with defaults or nullability are cheap; backfills are
+The live site runs against a different SQLite file, updated by `prisma migrate deploy` + the seed
+whenever its container starts (`scripts/container-start.sh`). Every schema decision needs an answer for
+"what happens to rows that already exist there." Additive columns with defaults or nullability are cheap; backfills are
 where this project has actually been burned.
 
 ### Fail soft for visitors, loud for admins
 A corrupt or stale row must not crash a public page — the render path validates on read and falls
 back to a safe default. An admin-facing surface should instead say clearly that something is wrong
-(see the missing-definition notice for custom blocks).
+(a link to a page that is gone is plain text for visitors, and marked in edit mode).
 
 ### Maintainability
 Follow existing naming and module conventions exactly — grep for a similar route or module before
@@ -131,13 +137,13 @@ inventing a new pattern. Keep a module to one responsibility and split by respon
 
 ## Common Patterns In This Codebase
 
-- **Guard → parse → transaction → revalidate → envelope**: the shape of every mutating route handler.
-- **Upsert-on-read singleton**: `getSiteSettings()` creates the row with schema defaults on first
-  read so no caller special-cases "no row yet." `getSiteContent()` does the same job with fallbacks.
+- **Guard → editing lock → `readBody` → `changeResponse`**: the shape of every mutating route handler.
+- **Reads never write**: `getSiteSettings()` answers with the schema's defaults while there is no row, and
+  `getSiteContent()` with those of `lib/site-config.ts`, so no caller special-cases "no row yet."
 - **Content-addressed uploads**: files are stored as `<sha1>.<ext>`; the DB row is metadata only, and
   path builders re-validate the sha1 shape at every call.
-- **Validate-on-read with a safe default**: `page-renderer.tsx` re-parses each `Block.data` and falls
-  back to `defaultBlockData` rather than throwing.
+- **Repair on read**: `lib/block-data.ts` fits each stored `Block.data` to its type; only the field or list
+  item that no longer fits falls back to its default.
 - **Batch by id, then group**: reference data is fetched with one `findMany({ where: { blockId: { in
   [...] } } })` per type and grouped back per block, never one query per block.
 

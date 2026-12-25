@@ -1,6 +1,6 @@
 import { apiSuccess, badRequest, internalError } from "@/lib/api-response";
 import { isLoopbackHost, noStore } from "@/lib/panel-gate";
-import { isAdminRole } from "@/lib/roles";
+import { isAdminRole, panelRole } from "@/lib/roles";
 import { prisma } from "@/lib/prisma";
 import { panelIdentityRequestSchema } from "@/lib/validation/panel-identity";
 
@@ -94,12 +94,12 @@ export async function POST(request: Request) {
       return noStore(apiSuccess({ user: null }));
     }
 
-    return noStore(apiSuccess({ user: { id: user.id, role: user.role } }));
+    return noStore(apiSuccess({ user: { id: user.id, role: panelRole(user.role) } }));
   } catch (error) {
     // Never fall back to { user: null } here: null means "definitively not
     // eligible", and a database failure is not that -- it must come back as
     // an error so the panel pauses the scheduled action instead of
-    // cancelling it outright.
-    return noStore(internalError(error));
+    // canceling it outright.
+    return noStore(internalError(error, "checking an account for the panel"));
   }
 }

@@ -1,0 +1,205 @@
+/*
+ * The colors of the site. Everything visible takes them from here: pages,
+ * forms and drawings. The 16 tokens of a theme are what an owner can also set
+ * for a theme of their own (lib/themes.ts); the rest follows from them.
+ *
+ * `--day` is 100% in a light theme and 0% in a dark one. A color that differs
+ * between the two is written as color-mix(in oklab, <by day> var(--day), <at
+ * night>), because phones that no longer get updates don't know light-dark().
+ *
+ * The selectors never name <html>: the same rules color a part of the page
+ * that has a theme of its own.
+ */
+
+:root,
+[data-theme="parchment"] {
+  color-scheme: light;
+  --day: 100%;
+
+  --background: #f8faf4;
+  --surface: #edf2e5;
+  --surface-2: #dde5d2;
+  --border: rgba(18, 23, 15, 0.18);
+  --border-strong: #6f7a69;
+  --foreground: #12170f;
+  --muted: #4a5545;
+  --primary: #13633a;
+  --primary-foreground: #ffffff;
+  --primary-hover: #0c4c2b;
+  --accent: #ffc01e;
+  --accent-foreground: #12170f;
+  --danger: #b92d18;
+  --info: #165e9c;
+  --online: #13743f;
+  --offline: #667060;
+}
+
+[data-theme="obsidian"] {
+  color-scheme: dark;
+  --day: 0%;
+
+  --background: #0f1f1c;
+  --surface: #162b27;
+  --surface-2: #1f3933;
+  --border: rgba(224, 238, 220, 0.17);
+  --border-strong: #738c80;
+  --foreground: #eef4e7;
+  --muted: #a8bcae;
+  --primary: #76d393;
+  --primary-foreground: #05150c;
+  --primary-hover: #94e2ab;
+  --accent: #ffc432;
+  --accent-foreground: #1a1403;
+  --danger: #ff8a76;
+  --info: #7fc3f2;
+  --online: #76d393;
+  --offline: #8c9e93;
+}
+
+[data-theme="deepslate"] {
+  color-scheme: dark;
+  --day: 0%;
+
+  --background: #171d2a;
+  --surface: #202838;
+  --surface-2: #2c3649;
+  --border: rgba(222, 231, 245, 0.17);
+  --border-strong: #7f8ca3;
+  --foreground: #ebeff7;
+  --muted: #aab5c8;
+  --primary: #92c1f5;
+  --primary-foreground: #0a1523;
+  --primary-hover: #b0d3fa;
+  --accent: #f7a76c;
+  --accent-foreground: #1f0f04;
+  --danger: #ff8f8a;
+  --info: #76d6e2;
+  --online: #7ddba0;
+  --offline: #8e98a8;
+}
+
+[data-theme="end"] {
+  color-scheme: dark;
+  --day: 0%;
+
+  --background: #1c1231;
+  --surface: #281b43;
+  --surface-2: #362657;
+  --border: rgba(238, 228, 250, 0.18);
+  --border-strong: #8d7bae;
+  --foreground: #f2ecfa;
+  --muted: #bcadd6;
+  --primary: #cda3f5;
+  --primary-foreground: #190a2b;
+  --primary-hover: #ddbffa;
+  --accent: #ece79c;
+  --accent-foreground: #1d1a05;
+  --danger: #ff86a2;
+  --info: #8cbcff;
+  --online: #8be0a4;
+  --offline: #9b8fb0;
+}
+
+[data-theme="redstone"] {
+  color-scheme: dark;
+  --day: 0%;
+
+  --background: #260e0b;
+  --surface: #351612;
+  --surface-2: #46211b;
+  --border: rgba(250, 232, 226, 0.18);
+  --border-strong: #a1766c;
+  --foreground: #faece7;
+  --muted: #d3aaa1;
+  --primary: #ff8068;
+  --primary-foreground: #240804;
+  --primary-hover: #ff9c88;
+  --accent: #f8c53d;
+  --accent-foreground: #1f1602;
+  --danger: #ff7ba6;
+  --info: #8ac0f4;
+  --online: #8fd98f;
+  --offline: #ab8f88;
+}
+
+/*
+ * What follows from the tokens. Declared on every element with a theme, so
+ * that a page with a theme of its own works them out again.
+ *
+ * Never derive a color from one that is itself a mix, as in
+ * oklch(from color-mix(...)): Chromium 121 crashes on it, and phones with an
+ * old Android stay on versions of that time for good.
+ */
+:root,
+[data-theme] {
+  /* The pens: a strong line around things, a thin one inside them. */
+  --line: color-mix(in oklab, var(--foreground) var(--day), color-mix(in oklab, var(--foreground) 58%, var(--background)));
+  --joint: var(--border);
+  /* Text on a field in one of these colors. A theme made by an owner brings its own two. */
+  --on-info: var(--background);
+  --on-danger: var(--background);
+  /* The rock below every page. */
+  --foot: color-mix(in oklab, var(--foreground) var(--day), color-mix(in oklab, var(--background) 72%, black));
+  --foot-ink: color-mix(in oklab, var(--background) var(--day), var(--foreground));
+
+  /* The inks of the drawings. Their hue comes from the theme, their lightness does not, so every theme gets a drawing with full contrast. */
+  --meadow: var(--primary);
+  --i-line: color-mix(in oklab, var(--foreground) var(--day), color-mix(in oklab, var(--foreground) 88%, var(--background)));
+  --i-light: color-mix(in oklab, #fff var(--day), color-mix(in oklab, var(--foreground) 80%, var(--primary)));
+  --i-shade: color-mix(in oklab, color-mix(in oklab, var(--foreground) 92%, var(--info)) var(--day), color-mix(in oklab, var(--background) 60%, black));
+  --i-hatch: color-mix(in oklab, color-mix(in srgb, var(--foreground) 46%, transparent) var(--day), color-mix(in srgb, var(--background) 62%, transparent));
+  --i-grass: color-mix(in oklab, oklch(from var(--meadow) 0.765 clamp(0.05, c + 0.05, 0.15) calc(h - 18)) var(--day), oklch(from var(--meadow) 0.56 clamp(0.05, c, 0.105) h));
+  --i-leaf: color-mix(in oklab, oklch(from var(--meadow) 0.6 clamp(0.05, c + 0.02, 0.13) h) var(--day), oklch(from var(--meadow) 0.46 clamp(0.04, c, 0.09) h));
+  --i-pine: color-mix(in oklab, oklch(from var(--meadow) 0.47 clamp(0.04, c, 0.1) calc(h + 6)) var(--day), oklch(from var(--meadow) 0.38 clamp(0.04, c, 0.075) calc(h + 6)));
+  --i-water: color-mix(in oklab, oklch(from var(--info) 0.69 clamp(0.06, c, 0.13) h) var(--day), oklch(from var(--info) 0.53 clamp(0.05, c, 0.11) h));
+  --i-soil: color-mix(in oklab, #a97151 var(--day), #6d4934);
+  --i-wood: color-mix(in oklab, #9a5d39 var(--day), #835339);
+  --i-stone: color-mix(in oklab, oklch(from var(--foreground) 0.86 0.012 h) var(--day), oklch(from var(--surface-2) 0.56 0.022 h));
+  --i-slate: color-mix(in oklab, oklch(from var(--foreground) 0.65 0.016 h) var(--day), oklch(from var(--surface-2) 0.42 0.026 h));
+  --i-sand: color-mix(in oklab, #fcd6b6 var(--day), #b59071);
+  --i-straw: var(--accent);
+  --i-claim: var(--accent);
+  --i-roof: color-mix(in oklab, oklch(from var(--danger) 0.6 clamp(0.08, c, 0.17) h) var(--day), oklch(from var(--danger) 0.53 clamp(0.07, c, 0.13) h));
+  --i-red: color-mix(in oklab, oklch(from var(--danger) 0.6 clamp(0.1, c, 0.19) h) var(--day), oklch(from var(--danger) 0.63 clamp(0.1, c, 0.17) h));
+  --i-wall: color-mix(in oklab, oklch(from var(--accent) 0.95 0.025 h) var(--day), oklch(from var(--accent) 0.72 0.03 h));
+  --i-cloth: color-mix(in oklab, oklch(from var(--foreground) 0.8 0.02 h) var(--day), oklch(from var(--foreground) 0.72 0.02 h));
+  --i-skin: color-mix(in oklab, oklch(0.72 0.075 55) var(--day), oklch(0.66 0.065 55));
+  --i-ore: color-mix(in oklab, oklch(from var(--accent) 0.76 0.16 calc(h - 14)) var(--day), oklch(from var(--accent) 0.72 0.14 calc(h - 14)));
+  --i-lava: color-mix(in oklab, oklch(0.71 0.19 48) var(--day), oklch(0.74 0.18 55));
+  --i-glass: color-mix(in oklab, oklch(from var(--info) 0.8 0.05 h) var(--day), var(--accent));
+  --i-paper: color-mix(in oklab, #fff var(--day), oklch(from var(--foreground) 0.9 0.015 h));
+  --i-white: color-mix(in oklab, #fff var(--day), oklch(from var(--foreground) 0.93 0.01 h));
+  --i-dark: color-mix(in oklab, oklch(from var(--foreground) 0.3 0.02 h) var(--day), oklch(from var(--background) 0.2 0.02 h));
+  --i-iron: color-mix(in oklab, oklch(from var(--foreground) 0.78 0.01 h) var(--day), oklch(from var(--foreground) 0.8 0.01 h));
+  --i-snow: color-mix(in oklab, #fff var(--day), oklch(from var(--foreground) 0.88 0.02 h));
+  --i-path: color-mix(in oklab, #eec9ab var(--day), #99795f);
+}
+
+/* A blue main color would turn the meadow into a second lake. */
+[data-theme="deepslate"] {
+  --meadow: #81d6b4;
+}
+
+/* Many browsers from 2023 can mix two colors but not derive one from another. They print every theme with these inks. */
+@supports not (color: oklch(from red 0.7 clamp(0.05, c + 0.05, 0.15) calc(h - 18))) {
+  :root,
+  [data-theme] {
+    --i-grass: color-mix(in oklab, #82c866 var(--day), #3d8656);
+    --i-leaf: color-mix(in oklab, #379560 var(--day), #2a663f);
+    --i-pine: color-mix(in oklab, #0d6c48 var(--day), #154e33);
+    --i-water: color-mix(in oklab, #5da0e3 var(--day), #2e729e);
+    --i-stone: color-mix(in oklab, #ced3cb var(--day), #677974);
+    --i-slate: color-mix(in oklab, #8b9188 var(--day), #3e524d);
+    --i-roof: color-mix(in oklab, #d24f3a var(--day), #aa4a3b);
+    --i-red: color-mix(in oklab, #d64a34 var(--day), #d26250);
+    --i-wall: color-mix(in oklab, #f7eddc var(--day), #ada490);
+    --i-cloth: color-mix(in oklab, #b9c1b4 var(--day), #a1a79a);
+    --i-ore: color-mix(in oklab, #f19c18 var(--day), #db932e);
+    --i-glass: color-mix(in oklab, #a6c1dd var(--day), #ffc432);
+    --i-paper: color-mix(in oklab, #ffffff var(--day), #dbe0d6);
+    --i-white: color-mix(in oklab, #ffffff var(--day), #e6e9e2);
+    --i-dark: color-mix(in oklab, #2a3026 var(--day), #0b1916);
+    --i-iron: color-mix(in oklab, #b5b9b2 var(--day), #bcbfb8);
+    --i-snow: color-mix(in oklab, #ffffff var(--day), #d4dacc);
+  }
+}

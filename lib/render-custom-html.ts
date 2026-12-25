@@ -1,9 +1,6 @@
+import { remapColorsToTokens } from "@/lib/custom-html-colors";
 import { renderRichTextToHtml } from "@/lib/custom-html-rich-text";
-import {
-  interpolateCustomHtmlTemplate,
-  remapColorsToTokens,
-  type CustomHtmlTemplateField,
-} from "@/lib/custom-html-template";
+import { interpolateCustomHtmlTemplate, type CustomHtmlTemplateField } from "@/lib/custom-html-template";
 
 type HtmlBlockDefinition = {
   renderMode: string;
@@ -12,9 +9,8 @@ type HtmlBlockDefinition = {
   fields: readonly CustomHtmlTemplateField[];
 };
 
-/** Builds the one trusted HTML string returned by server render and mutation
- * paths. Keeping this in one helper prevents view mode and optimistic admin
- * updates from drifting onto different interpolation/sanitization rules. */
+/** The one way a template becomes HTML, on the pages as well as in the preview
+ * of the editor, so that both escape and sanitize by the same rules. */
 export function renderCustomHtml(
   definition: HtmlBlockDefinition,
   data: Readonly<Record<string, unknown>>,

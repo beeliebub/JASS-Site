@@ -1,0 +1,281 @@
+/*
+ * Running text, as it comes out of Markdown (components/markdown.tsx) or out
+ * of an admin's own HTML, and what can stand between two paragraphs: a
+ * picture, a table, code. The same three are blocks of their own as well.
+ */
+.prose {
+  font-size: var(--text-read);
+  line-height: var(--text-read--line-height);
+  overflow-wrap: break-word;
+
+  > :is(p, ul, ol, dl, blockquote, hr) {
+    max-width: var(--measure);
+  }
+
+  > * + * {
+    margin-top: 1.25rem;
+  }
+
+  > :is(.picture, .table-frame, .code) {
+    margin-block: 2.25rem;
+  }
+
+  > hr {
+    margin-block: 3rem;
+  }
+
+  /* Always further from the text above than from the one it belongs to. */
+  > :is(h1, h2) {
+    margin-top: 3.5rem;
+  }
+
+  > h3 {
+    margin-top: 2.25rem;
+  }
+
+  > :is(h4, h5, h6) {
+    margin-top: 1.875rem;
+  }
+
+  > :is(h1, h2, h3, h4, h5, h6) + * {
+    margin-top: 0.75rem;
+  }
+
+  > :is(h1, h2, h3, h4, h5, h6) + :is(.picture, .table-frame, .code) {
+    margin-top: 1.25rem;
+  }
+
+  > :first-child {
+    margin-top: 0;
+  }
+
+  > :last-child {
+    margin-bottom: 0;
+  }
+
+  h1,
+  h2 {
+    font-size: clamp(1.625rem, 2.1vw, 1.875rem);
+  }
+
+  h5,
+  h6 {
+    font-family: var(--font-display);
+    font-weight: 760;
+    line-height: 1.3;
+  }
+
+  strong {
+    font-weight: 680;
+  }
+
+  @media (width < 48rem) {
+    font-size: 1.0625rem;
+  }
+}
+
+/* Lists. An admin's HTML can bring lists with a class and a look of their own. */
+.prose {
+  :is(ul, ol):not([class]),
+  .contains-task-list {
+    > li + li {
+      margin-top: 0.5rem;
+    }
+
+    > li > * + *,
+    > li > :is(ul, ol) {
+      margin-top: 0.5rem;
+    }
+  }
+
+  ul:not([class]) > li {
+    position: relative;
+    padding-left: 1.5rem;
+
+    &::before {
+      content: "";
+      position: absolute;
+      top: 0.6em;
+      left: 0.125rem;
+      width: 0.5rem;
+      /* All border: backgrounds are missing on paper and where a visitor has picked colors of high contrast. */
+      border-top: 0.5rem solid;
+    }
+
+    /* The lists inside a list are hollow. */
+    ul:not([class]) > li::before {
+      height: 0.5rem;
+      border: 2px solid;
+    }
+  }
+
+  ol:not([class]) {
+    padding-left: 1.75rem;
+    list-style: decimal;
+
+    > li::marker {
+      font-weight: 680;
+    }
+
+    ol:not([class]) {
+      list-style: lower-alpha;
+    }
+  }
+
+  .task-list-item {
+    position: relative;
+    padding-left: 1.875rem;
+  }
+}
+
+/* What is done and what isn't, for the eye. Screen readers hear it in words. */
+.task {
+  position: absolute;
+  top: 0.3em;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  border: var(--pen) solid var(--line);
+}
+
+.task--done::before {
+  content: "";
+  width: 0.5rem;
+  border-top: 0.5rem solid;
+}
+
+.prose {
+  blockquote {
+    padding-left: 1.25rem;
+    border-left: 0.4375rem solid var(--accent);
+    font-size: 1.25rem;
+    font-weight: 500;
+    line-height: 1.5;
+
+    > * + * {
+      margin-top: 0.75rem;
+    }
+
+    @media print {
+      border-color: var(--line);
+    }
+  }
+
+  /* A piece of trail between two parts. */
+  hr {
+    border: 0;
+    border-top: 3px dashed var(--line);
+  }
+
+  del {
+    text-decoration-thickness: 2px;
+  }
+
+  /* Small pictures inside a sentence. */
+  p img {
+    display: inline-block;
+    vertical-align: middle;
+  }
+
+  sup {
+    font-size: 0.8em;
+    font-weight: 600;
+    line-height: 0;
+    vertical-align: super;
+  }
+
+  sup a {
+    padding-inline: 0.2em;
+  }
+
+  [data-footnotes] {
+    max-width: var(--measure);
+    margin-top: 3.5rem;
+    padding-top: 1.125rem;
+    border-top: var(--pen) solid var(--line);
+
+    ol {
+      font-size: var(--text-sm);
+      line-height: 1.5;
+    }
+
+    li:target {
+      background: var(--surface-2);
+      box-shadow: 0 0 0 0.375rem var(--surface-2);
+    }
+  }
+}
+
+/* A picture somebody uploaded, with the pen of the site around it. The line lies on the picture, so its size stays exact. */
+.picture {
+  img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    background: var(--surface);
+    object-fit: cover;
+    outline: var(--pen) solid var(--line);
+    outline-offset: calc(-1 * var(--pen));
+  }
+}
+
+.picture figcaption,
+.table-frame caption {
+  max-width: 36em;
+  padding-top: 0.75rem;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  text-align: left;
+  text-wrap: pretty;
+}
+
+/* Commands and files. */
+.code {
+  container-type: inline-size;
+  border-block: var(--pen) solid var(--line);
+  background: var(--surface);
+
+  .btn {
+    margin: 0.75rem 0.75rem 0.75rem auto;
+  }
+
+  figcaption {
+    padding: 0.625rem 1.25rem 0.75rem;
+    border-top: var(--pen-thin) solid var(--joint);
+    font-size: var(--text-sm);
+    line-height: 1.45;
+  }
+}
+
+/* The button stands beside the text, and below it where both don't fit into one row. */
+.code__text {
+  display: flex;
+  align-items: flex-start;
+
+  > pre,
+  > textarea {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    padding: 1.125rem 1.25rem;
+    font: 500 1rem / 1.65 var(--font-mono);
+  }
+
+  /* The editor's field, in place of the text. */
+  > textarea {
+    max-height: 70dvh;
+    white-space: pre;
+    resize: vertical;
+    field-sizing: content;
+  }
+
+  @container (width < 30rem) {
+    flex-wrap: wrap;
+
+    > pre {
+      max-width: 100%;
+    }
+  }
+}

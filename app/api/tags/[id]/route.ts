@@ -1,56 +1,42 @@
-import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
-import { getSessionUser, requireAdmin, requireEditingEnabled } from "@/lib/auth-guard";
-import { apiSuccess, badRequest, conflict, editingDisabled, internalError, notFound, unauthorized, validationError } from "@/lib/api-response";
-import { tagUpdateSchema } from "@/lib/validation/content";
+import { editingDisabled, unauthorized } from "@/lib/api-response";
+import { refuse } from "@/lib/audit-entities";
 import { recordAuditLog, tagSnapshot } from "@/lib/audit-log";
+import { requireAdmin, requireEditingEnabled } from "@/lib/auth-guard";
+import { changeResponse, deletedResponse } from "@/lib/change-response";
+import { readBody } from "@/lib/request-body";
+import { requireSeen, withSeen } from "@/lib/revision";
+import { tagUpdateSchema } from "@/lib/validation/content";
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!(await requireAdmin())) return unauthorized();
   if (!(await requireEditingEnabled())) return editingDisabled();
 
   const { id } = await params;
+  const body = await readBody(req, withSeen(tagUpdateSchema));
+  if (body instanceof Response) return body;
+  const { was, ...fields } = body;
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return badRequest("Request body must be valid JSON.");
-  }
-
-  const parsed = tagUpdateSchema.safeParse(body);
-  if (!parsed.success) return validationError(parsed.error);
-
-  const user = await getSessionUser();
-
-  try {
-    const existing = await prisma.tag.findUnique({ where: { id } });
-    if (!existing) return notFound("Tag");
-
-    if (parsed.data.name && parsed.data.name !== existing.name) {
-      const nameTaken = await prisma.tag.findUnique({ where: { name: parsed.data.name } });
-      if (nameTaken) return conflict(`A tag named "${parsed.data.name}" already exists.`);
+  return changeResponse("Tag", async (tx, { actorEmail }) => {
+    const existing = await tx.tag.findUnique({ where: { id } });
+    if (!existing) return null;
+    requireSeen({ stored: existing, next: fields, was });
+    if (fields.name && (await tx.tag.findFirst({ where: { name: fields.name, id: { not: id } } }))) {
+      refuse(`There already is a tag named “${fields.name}”.`);
     }
+    // Without a change there is nothing to write down, or to undo.
+    if ((body.name ?? existing.name) === existing.name && (body.color ?? existing.color) === existing.color) return existing;
 
-    const tag = await prisma.$transaction(async (tx) => {
-      const updated = await tx.tag.update({ where: { id }, data: parsed.data });
-      await recordAuditLog(tx, {
-        entityType: "Tag",
-        entityId: id,
-        action: "update",
-        before: tagSnapshot(existing),
-        after: tagSnapshot(updated),
-        actorEmail: user?.email,
-      });
-      return updated;
+    const updated = await tx.tag.update({ where: { id }, data: fields });
+    await recordAuditLog(tx, {
+      entityType: "Tag",
+      entityId: id,
+      action: "update",
+      before: tagSnapshot(existing),
+      after: tagSnapshot(updated),
+      actorEmail,
     });
-
-    revalidatePath("/news");
-    revalidatePath("/admin/tags");
-    return apiSuccess(tag);
-  } catch (error) {
-    return internalError(error);
-  }
+    return updated;
+  });
 }
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -58,35 +44,5 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   if (!(await requireEditingEnabled())) return editingDisabled();
 
   const { id } = await params;
-  const user = await getSessionUser();
-
-  try {
-    const existing = await prisma.tag.findUnique({ where: { id }, include: { _count: { select: { posts: true } } } });
-    if (!existing) return notFound("Tag");
-
-    // Re-derive usage server-side right before deleting -- never trust a
-    // client-supplied "this is unused" claim, same pattern as
-    // DELETE /api/uploads/images/[id].
-    if (existing._count.posts > 0) {
-      return conflict("This tag is still used by at least one post.");
-    }
-
-    await prisma.$transaction(async (tx) => {
-      await tx.tag.delete({ where: { id } });
-      await recordAuditLog(tx, {
-        entityType: "Tag",
-        entityId: id,
-        action: "delete",
-        before: tagSnapshot(existing),
-        after: null,
-        actorEmail: user?.email,
-      });
-    });
-
-    revalidatePath("/news");
-    revalidatePath("/admin/tags");
-    return apiSuccess({ id });
-  } catch (error) {
-    return internalError(error);
-  }
+  return deletedResponse("Tag", id, "Tag");
 }

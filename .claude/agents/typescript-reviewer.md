@@ -37,7 +37,7 @@ You DO NOT refactor or rewrite code — you report findings only.
 
 ### CRITICAL -- Security
 - **Injection via `eval` / `new Function`**: User-controlled input passed to dynamic execution — never execute untrusted strings
-- **XSS**: Unsanitised user input assigned to `innerHTML`, `dangerouslySetInnerHTML`, or `document.write`
+- **XSS**: Unsanitized user input assigned to `innerHTML`, `dangerouslySetInnerHTML`, or `document.write`
 - **SQL/NoSQL injection**: String concatenation in queries — use parameterised queries or an ORM
 - **Path traversal**: User-controlled input in `fs.readFile`, `path.join` without `path.resolve` + prefix validation
 - **Hardcoded secrets**: API keys, tokens, passwords in source — use environment variables
@@ -66,7 +66,7 @@ You DO NOT refactor or rewrite code — you report findings only.
 - **Mutable shared state**: Module-level mutable variables — prefer immutable data and pure functions
 - **`var` usage**: Use `const` by default, `let` when reassignment is needed
 - **Implicit `any` from missing return types**: Public functions should have explicit return types
-- **Callback-style async**: Mixing callbacks with `async/await` — standardise on promises
+- **Callback-style async**: Mixing callbacks with `async/await` — standardize on promises
 - **`==` instead of `===`**: Use strict equality throughout
 
 ### HIGH -- Node.js Specifics

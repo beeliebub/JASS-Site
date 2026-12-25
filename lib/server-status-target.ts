@@ -1,10 +1,23 @@
-import { lookup, resolveSrv } from "node:dns/promises";
+import type { LookupAddress } from "node:dns";
+import { lookup, Resolver } from "node:dns/promises";
 import { isIP } from "node:net";
+import { setTimeout as wait } from "node:timers/promises";
+import type { ServerTarget } from "@/lib/validation/server-status";
 
-export type ResolvedServerTarget = {
-  host: string;
+/** Goes with the addresses that were looked up for it, so that what has been checked is what gets contacted. */
+export type ResolvedServer = {
+  name: string;
   port: number;
+  addresses: LookupAddress[];
+  /** False if it could not be found out whether the name leads elsewhere. Then no answer from there doesn't mean that the server is down. */
+  certain: boolean;
 };
+
+/** The port of an address that has none. */
+export const DEFAULT_PORT = 25565;
+
+/** The system can take half a minute to look a name up if a name server doesn't answer. */
+const LOOKUP_TIMEOUT_MS = 5_000;
 
 function isPrivateIpv4(address: string): boolean {
   const octets = address.split(".").map(Number);
@@ -24,84 +37,45 @@ function isPrivateIpv4(address: string): boolean {
   );
 }
 
+/** The internet only gives out addresses that begin with 2 or 3. Of those, 2002: and 2001:0: stand for an IPv4 address, which can be any. */
 function isPrivateIpv6(address: string): boolean {
-  const normalized = address.toLowerCase();
-  const firstHextet = Number.parseInt(normalized.split(":", 1)[0] || "0", 16);
-  if (!Number.isFinite(firstHextet)) return true;
-
-  return (
-    firstHextet === 0 ||
-    (firstHextet & 0xfe00) === 0xfc00 ||
-    (firstHextet & 0xff00) === 0xff00 ||
-    (firstHextet & 0xffc0) === 0xfe80 ||
-    (firstHextet & 0xffc0) === 0xfec0 ||
-    normalized === "::1"
-  );
+  const [first, second] = address.split(":").map((part) => Number.parseInt(part || "0", 16));
+  return !(first >= 0x2000 && first <= 0x3fff) || first === 0x2002 || (first === 0x2001 && second === 0);
 }
 
 function isInternalAddress(address: string): boolean {
-  if (isIP(address) === 4) return isPrivateIpv4(address);
-  if (isIP(address) !== 6) return true;
-
-  const mappedIpv4 = address.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i)?.[1];
-  if (mappedIpv4) return isPrivateIpv4(mappedIpv4);
-
-  const mappedHex = address.toLowerCase().match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (mappedHex) {
-    const high = Number.parseInt(mappedHex[1], 16);
-    const low = Number.parseInt(mappedHex[2], 16);
-    const mapped = `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
-    return isPrivateIpv4(mapped);
-  }
-
-  return isPrivateIpv6(address);
-}
-
-async function lookupPublicAddresses(host: string): Promise<string[] | null> {
-  try {
-    const records = await lookup(host, { all: true, verbatim: true });
-    if (records.length === 0 || records.some((record) => isInternalAddress(record.address))) return null;
-    return records.map((record) => record.address);
-  } catch {
-    return null;
-  }
-}
-
-function isMissingSrvRecord(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
-  return code === "ENODATA" || code === "ENOTFOUND";
+  return isIP(address) === 4 ? isPrivateIpv4(address) : isPrivateIpv6(address);
 }
 
 /**
- * Resolves one public destination and returns its concrete address. The
- * caller can pass this address to the Java ping with SRV disabled, so the
- * address checked here is the address used for the outbound connection.
+ * Where the game connects to for an address that a player enters. An SRV
+ * record can name another place for it, but only for the usual port: whoever
+ * enters another one means exactly that.
  */
-export async function resolvePublicServerTarget(host: string, port: number): Promise<ResolvedServerTarget | null> {
-  const directAddresses = await lookupPublicAddresses(host);
-  if (!directAddresses) return null;
-
+async function followSrvRecord({ host, port }: ServerTarget): Promise<Omit<ResolvedServer, "addresses">> {
+  const direct = { name: host, port, certain: true };
+  if (port !== DEFAULT_PORT || isIP(host)) return direct;
   try {
-    const srvRecords = await resolveSrv(`_minecraft._tcp.${host}`);
-    if (srvRecords.length === 0 || srvRecords.some((record) => record.name === "." || record.port < 1 || record.port > 65535)) {
-      return null;
-    }
-
-    const srvAddresses: string[] = [];
-    for (const record of srvRecords) {
-      const addresses = await lookupPublicAddresses(record.name);
-      if (!addresses) return null;
-      srvAddresses.push(...addresses);
-    }
-
-    return srvAddresses.length > 0 ? { host: srvAddresses[0], port: srvRecords[0].port } : null;
+    const [record] = await new Resolver({ timeout: 1_000, tries: 2 }).resolveSrv(`_minecraft._tcp.${host}`);
+    return record ? { name: record.name, port: record.port, certain: true } : direct;
   } catch (error) {
-    if (!isMissingSrvRecord(error)) return null;
-    return { host: directAddresses[0], port };
+    const { code } = error as { code?: unknown };
+    return { ...direct, certain: code === "ENOTFOUND" || code === "ENODATA" };
   }
 }
 
-/** Resolves a hostname and reports whether its direct or SRV destination is internal. */
-export async function hasInternalServerTarget(host: string): Promise<boolean> {
-  return (await resolvePublicServerTarget(host, 25565)) === null;
+async function find(server: ServerTarget, publicOnly: boolean): Promise<ResolvedServer | null> {
+  const target = await followSrvRecord(server);
+  const addresses = await lookup(target.name, { all: true });
+  if (addresses.length === 0 || (publicOnly && addresses.some(({ address }) => isInternalAddress(address)))) return null;
+  return { ...target, addresses };
+}
+
+/**
+ * Finds the server behind an address, or null if there is none. `publicOnly`
+ * also refuses one inside the network that this site runs in: apart from the
+ * owner of the machine, nobody may use the site to look around in there.
+ */
+export function resolveServer(server: ServerTarget, { publicOnly }: { publicOnly: boolean }): Promise<ResolvedServer | null> {
+  return Promise.race([find(server, publicOnly).catch(() => null), wait(LOOKUP_TIMEOUT_MS, null, { ref: false })]);
 }

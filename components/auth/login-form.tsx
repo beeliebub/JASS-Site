@@ -1,90 +1,49 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { signIn } from "next-auth/react";
-import { safeNextPath } from "@/lib/safe-redirect";
+import { useState, type FormEvent } from "react";
+import { FormProblem } from "@/components/auth/form-problem";
+import { Button } from "@/components/ui/button";
+import { TextField } from "@/components/ui/field";
+import { ApiError, messageOf } from "@/lib/api-client";
+import { signInWithPassword } from "@/lib/sign-in";
 
-export function LoginForm({ nextPath }: { nextPath: string }) {
-  const router = useRouter();
-  const [error, setError] = useState<string | null>(null);
+/** `destination` is a path on this site that has been through safeNextPath(). */
+export function LoginForm({ destination }: { destination: string }) {
   const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState<{ text: string; atPassword: boolean } | null>(null);
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
+    if (pending) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
     setPending(true);
-
-    const formData = new FormData(event.currentTarget);
-    const email = formData.get("email");
-    const password = formData.get("password");
-
-    const result = await signIn("credentials", {
-      email,
-      password,
-      redirect: false,
-    });
-
-    setPending(false);
-
-    if (!result || result.error) {
-      setError("Invalid email or password.");
-      return;
+    setProblem(null);
+    try {
+      await signInWithPassword(String(fields.get("email")), String(fields.get("password")));
+      // A full page load, because the server panel is a program of its own. It takes the place of
+      // this page in the browser's history, so that Back doesn't lead to the form again.
+      window.location.replace(destination);
+    } catch (error) {
+      const atPassword = error instanceof ApiError && error.code === "credentials";
+      setProblem({ text: messageOf(error), atPassword });
+      setPending(false);
+      if (atPassword) form.querySelector<HTMLInputElement>("[name=password]")?.select();
     }
-
-    const destination = safeNextPath(nextPath);
-    if (destination === "/panel" || destination.startsWith("/panel/")) {
-      window.location.assign(destination);
-      return;
-    }
-
-    router.push(destination);
-    router.refresh();
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="email" className="text-sm font-medium text-foreground">
-          Email
-        </label>
-        <input
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          required
-          className="h-11 rounded-md border border-border-strong bg-surface-2 px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted focus-visible:border-primary"
-        />
+    // `post`, because on a slow connection the form can be sent before its script is there. The browser then does it
+    // by itself, and would otherwise put the password into the address.
+    <form method="post" onSubmit={signIn} className="flex flex-col items-start gap-5">
+      <div className="flex w-full flex-col gap-5">
+        <TextField label="E-mail" name="email" type="email" autoComplete="username" required />
+        <TextField label="Password" name="password" type="password" autoComplete="current-password" required error={problem?.atPassword ? problem.text : null} />
       </div>
-
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="password" className="text-sm font-medium text-foreground">
-          Password
-        </label>
-        <input
-          id="password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-          className="h-11 rounded-md border border-border-strong bg-surface-2 px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted focus-visible:border-primary"
-        />
-      </div>
-
-      {error && (
-        <p role="alert" className="text-sm text-danger">
-          {error}
-        </p>
-      )}
-
-      <button
-        type="submit"
-        disabled={pending}
-        className="flex h-11 items-center justify-center rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground transition hover:bg-primary-hover motion-safe:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
-      >
+      {problem && !problem.atPassword && <FormProblem>{problem.text}</FormProblem>}
+      <Button type="submit" variant="primary">
         {pending ? "Signing in…" : "Sign in"}
-      </button>
+      </Button>
     </form>
   );
 }

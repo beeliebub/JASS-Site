@@ -1,9 +1,12 @@
 import bcrypt from "bcrypt";
-import { prisma } from "@/lib/prisma";
-import { getSessionUser, requireOwner } from "@/lib/auth-guard";
-import { apiSuccess, badRequest, conflict, internalError, unauthorized, validationError } from "@/lib/api-response";
-import { userCreateSchema } from "@/lib/validation/pages";
+import { apiSuccess, internalError, unauthorized } from "@/lib/api-response";
+import { refuse } from "@/lib/audit-entities";
 import { recordAuditLog, userSnapshot } from "@/lib/audit-log";
+import { requireOwner } from "@/lib/auth-guard";
+import { changeResponse } from "@/lib/change-response";
+import { prisma } from "@/lib/prisma";
+import { readBody } from "@/lib/request-body";
+import { userCreateSchema } from "@/lib/validation/users";
 
 const userSelect = { id: true, email: true, name: true, role: true, createdAt: true } as const;
 
@@ -16,47 +19,29 @@ export async function GET() {
     const users = await prisma.user.findMany({ select: userSelect, orderBy: { createdAt: "asc" } });
     return apiSuccess(users);
   } catch (error) {
-    return internalError(error);
+    return internalError(error, "listing the accounts");
   }
 }
 
 export async function POST(req: Request) {
   if (!(await requireOwner())) return unauthorized();
-  const actor = await getSessionUser();
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return badRequest("Request body must be valid JSON.");
-  }
+  const body = await readBody(req, userCreateSchema);
+  if (body instanceof Response) return body;
+  const { password, ...fields } = body;
+  const email = fields.email.toLowerCase();
+  const passwordHash = await bcrypt.hash(password, 12);
 
-  const parsed = userCreateSchema.safeParse(body);
-  if (!parsed.success) return validationError(parsed.error);
-
-  try {
-    const email = parsed.data.email.toLowerCase();
-    const existing = await prisma.user.findUnique({ where: { email } });
-    if (existing) return conflict(`A user with email "${email}" already exists.`);
-
-    const passwordHash = await bcrypt.hash(parsed.data.password, 12);
-    const user = await prisma.$transaction(async (tx) => {
-      const created = await tx.user.create({
-        data: { email, passwordHash, name: parsed.data.name, role: parsed.data.role },
-        select: userSelect,
-      });
-      await recordAuditLog(tx, {
-        entityType: "User",
-        entityId: created.id,
-        action: "create",
-        before: null,
-        after: userSnapshot(created),
-        actorEmail: actor?.email,
-      });
-      return created;
-    });
-    return apiSuccess(user, { status: 201 });
-  } catch (error) {
-    return internalError(error);
-  }
+  return changeResponse(
+    "User",
+    async (tx, { actorEmail }) => {
+      if (await tx.user.findUnique({ where: { email }, select: { id: true } })) {
+        refuse(`There already is an account with the e-mail address "${email}".`);
+      }
+      const user = await tx.user.create({ data: { ...fields, email, passwordHash }, select: userSelect });
+      await recordAuditLog(tx, { entityType: "User", entityId: user.id, action: "create", before: null, after: userSnapshot(user), actorEmail });
+      return user;
+    },
+    { status: 201 },
+  );
 }

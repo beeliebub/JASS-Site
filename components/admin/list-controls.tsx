@@ -1,78 +1,92 @@
 "use client";
 
-import type { ButtonHTMLAttributes } from "react";
+import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { keepInPlace } from "@/components/admin/keep-in-place";
+import { buttonClass, type ButtonSize } from "@/components/ui/button";
 
-type IconButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  label: string;
+type ControlProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  /** Says what the button does and to what, such as "Move “Trading” up". */
+  label?: string;
 };
 
-function IconButton({ label, className = "", children, ...rest }: IconButtonProps) {
+const FRAME = "btn btn--quiet btn--small";
+
+function IconButton({ label, className = "", children, ...rest }: ControlProps & { children: ReactNode }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-strong text-muted transition hover:border-primary hover:text-primary motion-safe:active:scale-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-border-strong disabled:hover:text-muted ${className}`}
-      {...rest}
-    >
-      {children}
+    <button type="button" aria-label={label} title={label} className={`${FRAME} btn--icon ${className}`} {...rest}>
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden>
+        {children}
+      </svg>
     </button>
   );
 }
 
-export function MoveUpButton(props: ButtonHTMLAttributes<HTMLButtonElement>) {
-  return (
-    <IconButton label="Move up" {...props}>
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden>
-        <path d="M3 8.5L7 4.5L11 8.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </IconButton>
-  );
-}
-
-export function MoveDownButton(props: ButtonHTMLAttributes<HTMLButtonElement>) {
-  return (
-    <IconButton label="Move down" {...props}>
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden>
-        <path d="M3 5.5L7 9.5L11 5.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </IconButton>
-  );
-}
-
-export function DeleteButton({ label = "Delete", className = "", ...rest }: Partial<IconButtonProps>) {
+function MoveButton({ onClick, ...rest }: ControlProps & { children: ReactNode }) {
   return (
     <IconButton
-      label={label}
-      className={`hover:border-danger hover:text-danger disabled:hover:border-border-strong disabled:hover:text-muted ${className}`}
-      {...(rest as ButtonHTMLAttributes<HTMLButtonElement>)}
-    >
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden>
-        <path
-          d="M3 4h8M5.5 4V3a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v1M5 6.5v3.5M9 6.5v3.5M3.75 4l.5 7a1 1 0 0 0 1 .95h3.5a1 1 0 0 0 1-.95l.5-7"
-          stroke="currentColor"
-          strokeWidth="1.3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+      onClick={(event) => {
+        keepInPlace(event.currentTarget);
+        onClick?.(event);
+      }}
+      {...rest}
+    />
+  );
+}
+
+export function MoveUpButton({ label = "Move up", ...rest }: ControlProps) {
+  return (
+    <MoveButton label={label} {...rest}>
+      <path d="M2.5 9L7 4.5L11.5 9" />
+    </MoveButton>
+  );
+}
+
+export function MoveDownButton({ label = "Move down", ...rest }: ControlProps) {
+  return (
+    <MoveButton label={label} {...rest}>
+      <path d="M2.5 5L7 9.5L11.5 5" />
+    </MoveButton>
+  );
+}
+
+export function DeleteButton({ label = "Delete", ...rest }: ControlProps) {
+  return (
+    <IconButton label={label} className="enabled:hover:bg-danger enabled:hover:text-on-danger" {...rest}>
+      <path d="M1.5 3.5h11M5 3.5v-2h4v2M3 3.5l.6 9h6.8l.6-9M5.75 6v4M8.25 6v4" />
     </IconButton>
   );
 }
 
-export function AddButton({
-  children,
-  className = "",
-  ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement>) {
+/** Everything that is needed to move and delete one item of a list. `name` is what the item calls itself. */
+export function RowControls({ name, index, count, onMove, onDelete, canDelete = true, disabled = false }: { name: string; index: number; count: number; onMove: (direction: "up" | "down") => void; onDelete: () => void; canDelete?: boolean; disabled?: boolean }) {
+  const buttons = useRef<HTMLDivElement>(null);
+  const moved = useRef(false);
+
+  // At the end of the list the arrow that brought the item there is switched off. The other one takes over the focus, which would be lost.
+  useEffect(() => {
+    if (moved.current && (index === 0 || index === count - 1)) buttons.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus({ preventScroll: true });
+    moved.current = false;
+  }, [index, count]);
+
+  function move(direction: "up" | "down") {
+    moved.current = true;
+    onMove(direction);
+  }
+
   return (
-    <button
-      type="button"
-      className={`flex h-10 items-center justify-center gap-1.5 rounded-md border border-dashed border-border-strong px-4 text-sm font-medium text-muted transition hover:border-primary hover:text-primary motion-safe:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
-      {...rest}
-    >
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden>
-        <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    <div ref={buttons} className="flex shrink-0 items-start gap-1">
+      <MoveUpButton label={`Move “${name}” up`} disabled={disabled || index === 0} onClick={() => move("up")} />
+      <MoveDownButton label={`Move “${name}” down`} disabled={disabled || index === count - 1} onClick={() => move("down")} />
+      <DeleteButton label={`Delete “${name}”`} disabled={disabled || !canDelete} onClick={onDelete} />
+    </div>
+  );
+}
+
+export function AddButton({ children, size = "md", className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { size?: ButtonSize }) {
+  return (
+    <button type="button" className={`${buttonClass("secondary", size)} w-fit ${className}`} {...rest}>
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+        <path d="M7 2v10M2 7h10" />
       </svg>
       {children}
     </button>

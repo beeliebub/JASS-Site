@@ -1,0 +1,334 @@
+/*
+ * The drawings (components/plates). Lines are measured in pixels of the
+ * screen, not of the drawing, so all of them look as if they were made with
+ * the same pens. The inks (--i-…) are in themes.css.
+ */
+.plate-frame {
+  position: relative;
+  display: block;
+}
+
+.plate {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.plate path,
+.strata path {
+  vector-effect: non-scaling-stroke;
+}
+
+/* The whole shape, below the inks: no paper shines through the seams. */
+.plate .pb {
+  fill: var(--i-shade);
+}
+
+/* :where counts for nothing, so every rule for a single pen below wins against this one. */
+:is(.plate, .strata) :where(.pl path, .pg path, .mt, .md, .ms, .mw, .ml) {
+  fill: none;
+  stroke: var(--i-line);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Pens: around things, where one thing stands in front of another, folds, edges in the light, joints. */
+:is(.plate, .strata) .pl {
+  .pa {
+    stroke-width: 2.2px;
+  }
+
+  .po {
+    stroke-width: 1.6px;
+  }
+
+  .pc {
+    stroke-width: 1px;
+  }
+
+  .pe {
+    stroke: var(--i-light);
+    stroke-width: 1px;
+    opacity: 0.85;
+  }
+
+  .pj {
+    stroke-width: 0.7px;
+    opacity: 0.5;
+  }
+}
+
+/* Marks: tufts, pebbles, dashes in slate, leaves, lines along a shore. */
+:is(.plate, .strata) {
+  .mt {
+    stroke-width: 1px;
+    opacity: 0.8;
+  }
+
+  .md {
+    stroke-width: 1.6px;
+    opacity: 0.5;
+  }
+
+  .ms {
+    stroke-width: 1px;
+    opacity: 0.55;
+  }
+
+  .ml {
+    stroke-width: 1px;
+    opacity: 0.6;
+  }
+
+  .mw {
+    stroke: var(--i-light);
+    stroke-width: 1px;
+    opacity: 0.85;
+  }
+}
+
+/* Hatching belongs to a pattern and grows with it. */
+.plate path.mh {
+  stroke: var(--i-hatch);
+  vector-effect: none;
+}
+
+/* Blocks that are only penciled in. */
+.plate .pg path {
+  stroke-width: 1.3px;
+  stroke-dasharray: 4 4;
+  opacity: 0.75;
+}
+
+/*
+ * Thinner pens, for drawings of about 200 pixels. With the usual ones there is
+ * more line than ink at that size, and at night all of it is white.
+ */
+.plate-frame--small {
+  .pl .pa {
+    stroke-width: 1.6px;
+  }
+
+  .pl .po,
+  .md {
+    stroke-width: 1.15px;
+  }
+
+  .pg path {
+    stroke-width: 0.95px;
+  }
+
+  .pl :is(.pc, .pe),
+  :is(.mt, .ms, .ml, .mw) {
+    stroke-width: 0.7px;
+  }
+
+  .pl .pj {
+    stroke-width: 0.5px;
+  }
+}
+
+/* On the darkest cover a black outline would vanish, so it is white there. */
+.tone-neutral .cover__plate .pa {
+  stroke: color-mix(in oklab, var(--background) var(--day), var(--i-line));
+}
+
+/* --- Words at the edge --- */
+
+/* The drawing gets its width from outside then, so this must not be used where the content sets the width. */
+.plate-frame--marks {
+  container-type: inline-size;
+}
+
+.plate-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+
+  path {
+    fill: none;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+}
+
+/* A line crosses dark and light parts, so it gets a border in the color of the page. */
+.plate-lines__case {
+  stroke: var(--background);
+  stroke-width: 5px;
+}
+
+.plate-lines__line {
+  stroke: var(--line);
+  stroke-width: 1.5px;
+}
+
+.plate-words {
+  position: absolute;
+  bottom: calc(100% - var(--y));
+  padding-bottom: 0.25rem;
+  font-size: clamp(0.8125rem, 4cqi, 0.9375rem);
+  font-weight: 580;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.plate-words--left {
+  left: 0;
+}
+
+.plate-words--right {
+  right: 0;
+  text-align: right;
+}
+
+.plate-point {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: 0.4375rem;
+  height: 0.4375rem;
+  margin: -0.21875rem;
+  background: var(--line);
+  box-shadow: 0 0 0 1.5px var(--background);
+}
+
+@container (width < 18.75rem) {
+  .plate-lines,
+  .plate-words,
+  .plate-point {
+    display: none;
+  }
+}
+
+/* --- Numbers in the landscape --- */
+
+/* A number on a post. The post stands on the thing, and the whole of it can be clicked. */
+.plate-number {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: -2.75rem 0 0 -1.375rem;
+  text-decoration: none;
+
+  &::after {
+    content: "";
+    width: 2px;
+    height: 0.75rem;
+    background: var(--line);
+  }
+
+  .number {
+    border-color: var(--line);
+    background: var(--background);
+    color: var(--foreground);
+    transform-origin: 50% 100%;
+  }
+
+  /* On a phone the posts stand too close for a finger. The key has the same links. */
+  @media (width < 48rem) {
+    pointer-events: none;
+  }
+}
+
+/* A number and its line in the key light up together. One line for each name in WORLD_PLACES (lib/plates/names.ts). */
+.plate-number:hover .number,
+.plate-and-key:has([data-plate-key="travel"]:is(:hover, :focus-visible)) [data-plate="travel"] .number,
+.plate-and-key:has([data-plate-key="gems"]:is(:hover, :focus-visible)) [data-plate="gems"] .number,
+.plate-and-key:has([data-plate-key="market"]:is(:hover, :focus-visible)) [data-plate="market"] .number,
+.plate-and-key:has([data-plate-key="quarry"]:is(:hover, :focus-visible)) [data-plate="quarry"] .number,
+.plate-and-key:has([data-plate-key="help"]:is(:hover, :focus-visible)) [data-plate="help"] .number,
+.plate-and-key:has([data-plate-key="tunneller"]:is(:hover, :focus-visible)) [data-plate="tunneller"] .number,
+.plate-and-key:has([data-plate-key="efficacy"]:is(:hover, :focus-visible)) [data-plate="efficacy"] .number,
+.plate-and-key:has([data-plate-key="telekinesis"]:is(:hover, :focus-visible)) [data-plate="telekinesis"] .number,
+.plate-and-key:has([data-plate-key="shield"]:is(:hover, :focus-visible)) [data-plate="shield"] .number,
+.plate-and-key:has([data-plate-key="hammer"]:is(:hover, :focus-visible)) [data-plate="hammer"] .number,
+.plate-and-key:has([data-plate-key="sliders"]:is(:hover, :focus-visible)) [data-plate="sliders"] .number,
+.plate-and-key:has([data-plate-key="island"]:is(:hover, :focus-visible)) [data-plate="island"] .number,
+.plate-and-key:has([data-plate-key="creatures"]:is(:hover, :focus-visible)) [data-plate="creatures"] .number,
+.plate-and-key:has([data-plate-key="spawn"]:is(:hover, :focus-visible)) [data-plate="spawn"] .number,
+.plate-and-key:has([data-plate-key="camp"]:is(:hover, :focus-visible)) [data-plate="camp"] .number {
+  background: var(--foreground);
+  color: var(--background);
+  scale: 1.35;
+}
+
+.plate-and-key:has([data-plate="travel"]:hover) [data-plate-key="travel"] .number,
+.plate-and-key:has([data-plate="gems"]:hover) [data-plate-key="gems"] .number,
+.plate-and-key:has([data-plate="market"]:hover) [data-plate-key="market"] .number,
+.plate-and-key:has([data-plate="quarry"]:hover) [data-plate-key="quarry"] .number,
+.plate-and-key:has([data-plate="help"]:hover) [data-plate-key="help"] .number,
+.plate-and-key:has([data-plate="tunneller"]:hover) [data-plate-key="tunneller"] .number,
+.plate-and-key:has([data-plate="efficacy"]:hover) [data-plate-key="efficacy"] .number,
+.plate-and-key:has([data-plate="telekinesis"]:hover) [data-plate-key="telekinesis"] .number,
+.plate-and-key:has([data-plate="shield"]:hover) [data-plate-key="shield"] .number,
+.plate-and-key:has([data-plate="hammer"]:hover) [data-plate-key="hammer"] .number,
+.plate-and-key:has([data-plate="sliders"]:hover) [data-plate-key="sliders"] .number,
+.plate-and-key:has([data-plate="island"]:hover) [data-plate-key="island"] .number,
+.plate-and-key:has([data-plate="creatures"]:hover) [data-plate-key="creatures"] .number,
+.plate-and-key:has([data-plate="spawn"]:hover) [data-plate-key="spawn"] .number,
+.plate-and-key:has([data-plate="camp"]:hover) [data-plate-key="camp"] .number {
+  background: var(--foreground);
+  color: var(--background);
+}
+
+/* --- The end of a page --- */
+
+/* What lies below the soil is the footer itself. */
+.strata {
+  position: relative;
+  display: block;
+  background: linear-gradient(var(--foot) 0 0) 0 100% / 100% 90px no-repeat;
+
+  .pl .pa {
+    stroke-width: 1.6px;
+  }
+
+  .rock {
+    fill: none;
+    stroke: var(--foot-ink);
+    stroke-width: 1.5px;
+    opacity: 0.3;
+  }
+}
+
+.ending {
+  margin-top: calc(var(--gap) * 0.6);
+}
+
+/* The turf covers the feet: whoever waves stands behind its crest. */
+.ending__goodbye {
+  width: min(20rem, 100%);
+  margin: 0 0 -1.75rem auto;
+
+  .pl .pa {
+    stroke-width: 1.8px;
+  }
+}
+
+/* Without their own colors the drawings would be empty outlines. */
+@media (forced-colors: active) {
+  .plate,
+  .strata,
+  .plate-point {
+    forced-color-adjust: none;
+  }
+}
+
+/* On paper the drawings cost ink and tell nothing new. */
+@media print {
+  .plate-frame,
+  .strata {
+    display: none;
+  }
+}

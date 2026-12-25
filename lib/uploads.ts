@@ -2,118 +2,110 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import type { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getSiteSettings } from "@/lib/site-settings";
+import { pagePath } from "@/lib/routes";
 
 const SHA1_RE = /^[a-f0-9]{40}$/;
 
-export function uploadsDir(): string {
-  const dir = process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
+// Each name stands in its own path.join: from there the build can tell which folder is meant, and
+// doesn't take the whole project for one that the server reads from.
+const uploadsDir = () => process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
+const imagesDir = () => path.join(uploadsDir(), "images");
+const packsDir = () => path.join(uploadsDir(), "resource-packs");
 
-export function packsDir(): string {
-  const dir = path.join(uploadsDir(), "resource-packs");
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
-
-/**
- * `sha1` always originates from our own hasher/DB, but re-validating here
- * (rather than trusting the caller) means a future call site can never turn
- * an unvalidated string into a filesystem path.
- */
-export function packPath(sha1: string): string {
-  if (!SHA1_RE.test(sha1)) {
-    throw new Error(`Refusing to build a pack path from invalid sha1: "${sha1}"`);
+/** The files in one of these folders. Pages have to work without it too: the first upload makes it, and a disk can be missing. */
+async function filesIn(dir: string): Promise<Set<string>> {
+  try {
+    return new Set(await fs.promises.readdir(dir));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.error(`The uploads in ${dir} can't be read, so they count as missing:`, error);
+    return new Set();
   }
-  return path.join(packsDir(), `${sha1}.zip`);
-}
-
-export function tempPackPath(): string {
-  return path.join(packsDir(), `${crypto.randomUUID()}.tmp`);
-}
-
-export function imagesDir(): string {
-  const dir = path.join(uploadsDir(), "images");
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
 }
 
 /**
- * `sha1` always originates from our own hasher/DB, but re-validating here
- * (rather than trusting the caller) means a future call site can never turn
- * an unvalidated string into a filesystem path.
+ * A file is stored under the SHA-1 of its content. That always comes from the
+ * site's own hasher or database; checking it here again means that no future
+ * caller can turn text from somewhere else into a path.
  */
-export function imagePath(sha1: string, ext: string): string {
-  if (!SHA1_RE.test(sha1)) {
-    throw new Error(`Refusing to build an image path from invalid sha1: "${sha1}"`);
-  }
-  return path.join(imagesDir(), `${sha1}.${ext}`);
+function checked(sha1: string): string {
+  if (!SHA1_RE.test(sha1)) throw new Error(`Refusing to build a path from invalid sha1: "${sha1}"`);
+  return sha1;
 }
 
-export function tempImagePath(): string {
-  return path.join(imagesDir(), `${crypto.randomUUID()}.tmp`);
-}
+export const imagePath = (sha1: string, ext: string) => path.join(imagesDir(), `${checked(sha1)}.${ext}`);
+export const packPath = (sha1: string) => path.join(packsDir(), `${checked(sha1)}.zip`);
 
-export type ImageLibraryEntry = {
-  id: string;
-  sha1: string;
-  ext: string;
-  mime: string;
-  size: number;
-  uploadedAt: Date;
-  uploadedBy: string | null;
-  used: boolean;
-};
+export const tempImagePath = () => path.join(imagesDir(), `${crypto.randomUUID()}.tmp`);
+export const tempPackPath = () => path.join(packsDir(), `${crypto.randomUUID()}.tmp`);
+
+export const imageUrl = ({ sha1, ext }: { sha1: string; ext: string }) => `/api/uploads/images/${sha1}.${ext}`;
+
+/** Somewhere a picture is shown, and where to go to change that. */
+export type PicturePlace = { label: string; href: string };
+
+type ReadClient = Pick<Prisma.TransactionClient, "block" | "post" | "page" | "blockDefinition" | "siteSettings">;
 
 /**
- * An image is only ever referenced as a literal URL string embedded in a
- * `Block.data` JSON blob, or via the two `SiteSettings` foreign keys -- there
- * is no join table to query, so "used" is detected by substring-matching the
- * image's own sha1 against every block's raw data rather than hardcoding
- * which block types/fields might embed one (fragile the moment a new block
- * type also references an image).
+ * Says for any image where the site shows it. There is no table that links
+ * images to where they are used: most of them stand as an address inside a
+ * longer text. So every stored text that can hold one is searched for the
+ * image's fingerprint, which works for whatever field an address was put in.
  */
-function isImageUsed(
-  image: { id: string; sha1: string },
-  blocksData: { data: string }[],
-  settings: { faviconImageId: string | null; embedImageId: string | null },
-): boolean {
-  return (
-    blocksData.some((block) => block.data.includes(image.sha1)) ||
-    settings.faviconImageId === image.id ||
-    settings.embedImageId === image.id
-  );
+async function loadImageUsage(client: ReadClient): Promise<(image: { id: string; sha1: string }) => PicturePlace[]> {
+  const [blocks, posts, pages, blockTypes, settings] = await Promise.all([
+    client.block.findMany({ select: { data: true, page: { select: { title: true, slug: true } } } }),
+    client.post.findMany({ select: { body: true, title: true, slug: true } }),
+    client.page.findMany({ select: { headerContent: true, title: true, slug: true } }),
+    client.blockDefinition.findMany({ select: { htmlTemplate: true, name: true } }),
+    client.siteSettings.findMany({ select: { faviconImageId: true, embedImageId: true } }),
+  ]);
+  const pagePlace = ({ title, slug }: { title: string; slug: string }): PicturePlace => ({ label: title, href: pagePath(slug) });
+  const texts: { text: string | null; place: PicturePlace }[] = [
+    ...blocks.map(({ data, page }) => ({ text: data, place: pagePlace(page) })),
+    ...pages.map((page) => ({ text: page.headerContent, place: pagePlace(page) })),
+    ...posts.map(({ body, title, slug }) => ({ text: body, place: { label: title, href: `/news/${slug}` } })),
+    ...blockTypes.map(({ htmlTemplate, name }) => ({ text: htmlTemplate, place: { label: `Own block “${name}”`, href: "/admin/block-types" } })),
+  ];
+
+  return ({ id, sha1 }) => {
+    const places = texts.filter(({ text }) => text?.includes(sha1)).map(({ place }) => place);
+    if (settings.some(({ faviconImageId }) => faviconImageId === id)) places.push({ label: "Tab icon", href: "/admin/settings" });
+    if (settings.some(({ embedImageId }) => embedImageId === id)) places.push({ label: "Link preview", href: "/admin/settings" });
+    // A page that shows a picture twice is still one place.
+    return [...new Map(places.map((place) => [`${place.href} ${place.label}`, place])).values()];
+  };
 }
 
-export async function getImageLibrary(): Promise<ImageLibraryEntry[]> {
-  const [images, blocksData, settings] = await Promise.all([
+export async function isUploadedImageInUse(client: ReadClient, image: { id: string; sha1: string }): Promise<boolean> {
+  return (await loadImageUsage(client))(image).length > 0;
+}
+
+/**
+ * Every uploaded picture, newest first. A backup holds the list of pictures
+ * but not their files, so after going back to one the file of a picture that
+ * was deleted since is `missing`.
+ */
+export async function getPictures() {
+  const [images, placesOf, present] = await Promise.all([
     prisma.uploadedImage.findMany({ orderBy: { uploadedAt: "desc" } }),
-    prisma.block.findMany({ select: { data: true } }),
-    getSiteSettings(),
+    loadImageUsage(prisma),
+    filesIn(imagesDir()),
   ]);
-
-  return images.map((image) => ({
-    id: image.id,
-    sha1: image.sha1,
-    ext: image.ext,
-    mime: image.mime,
-    size: image.size,
-    uploadedAt: image.uploadedAt,
-    uploadedBy: image.uploadedBy,
-    used: isImageUsed(image, blocksData, settings),
-  }));
+  return images.map((image) => ({ ...image, url: imageUrl(image), places: placesOf(image), missing: !present.has(`${image.sha1}.${image.ext}`) }));
 }
 
-/** Re-derives usage the same way `getImageLibrary` does, for callers (the
- * delete route) that must never trust a client-supplied "this is unused"
- * claim. */
-export async function isUploadedImageInUse(image: { id: string; sha1: string }): Promise<boolean> {
-  const [blocksData, settings] = await Promise.all([
-    prisma.block.findMany({ select: { data: true } }),
-    getSiteSettings(),
-  ]);
-  return isImageUsed(image, blocksData, settings);
+/** How many of the pictures a stored state refers to have been deleted. */
+export async function countMissingImages(client: Pick<Prisma.TransactionClient, "uploadedImage">, state: unknown): Promise<number> {
+  const used = new Set(Array.from(JSON.stringify(state).matchAll(/\/api\/uploads\/images\/([a-f0-9]{40})\./g), ([, sha1]) => sha1));
+  if (used.size === 0) return 0;
+  const existing = await client.uploadedImage.findMany({ where: { sha1: { in: [...used] } }, select: { sha1: true } });
+  return used.size - new Set(existing.map(({ sha1 }) => sha1)).size;
+}
+
+/** Every resource pack, newest first. As with pictures, the file of one can be missing. */
+export async function getPacks() {
+  const [packs, present] = await Promise.all([prisma.resourcePack.findMany({ orderBy: { uploadedAt: "desc" } }), filesIn(packsDir())]);
+  return packs.map((pack) => ({ ...pack, missing: !present.has(`${pack.sha1}.zip`) }));
 }

@@ -1,14 +1,9 @@
-import { getServerStatus } from "@/lib/mc-status";
-import { apiSuccess, internalError } from "@/lib/api-response";
+import { apiSuccess } from "@/lib/api-response";
+import { getOwnServerStatus } from "@/lib/mc-status";
 
-// Public route -- visitors need live status, not just admins. No auth guard.
+export const dynamic = "force-dynamic";
+
+/** Public: whether this site's own Minecraft server is up. */
 export async function GET() {
-  try {
-    const status = await getServerStatus();
-    return apiSuccess(status);
-  } catch (error) {
-    // getServerStatus() already resolves ping failures to an offline
-    // status rather than throwing; this is defense-in-depth only.
-    return internalError(error);
-  }
+  return apiSuccess(await getOwnServerStatus());
 }

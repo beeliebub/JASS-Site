@@ -1,15 +1,15 @@
+import fs from "node:fs";
+import { cache } from "react";
 import { prisma } from "@/lib/prisma";
-import { imagePath } from "@/lib/uploads";
+import { imagePath, imageUrl } from "@/lib/uploads";
 
 /**
- * Server-only data layer for site-wide settings (editing access, favicon,
- * and link-share/embed defaults). Upsert-on-read singleton row, mirroring
- * `getSiteContent()`'s pattern in lib/content.ts, except `SiteSettings` is a
- * single fixed-id row rather than a key-value map. No `server-only` package
- * is installed, so don't import this from a Client Component.
+ * Server-only data layer for site-wide settings (the lock on all changes, the
+ * tab icon and link previews). They live in one row with a fixed id, which only
+ * the first change creates: reading never writes, because every request reads them.
  */
 
-const SINGLETON_ID = "singleton";
+export const SITE_SETTINGS_ID = "singleton";
 
 export type ResolvedSiteSettings = {
   faviconImageId: string | null;
@@ -22,68 +22,38 @@ export type ResolvedSiteSettings = {
   editingEnabled: boolean;
 };
 
-function imageUrl(image: { sha1: string; ext: string } | null | undefined): string | null {
-  return image ? `/api/uploads/images/${image.sha1}.${image.ext}` : null;
+/** The address of a chosen picture. Null if its file is gone: the site then shows its standard one instead of a gap. */
+function addressOf(image: { sha1: string; ext: string } | null | undefined): string | null {
+  return image && fs.existsSync(imagePath(image.sha1, image.ext)) ? imageUrl(image) : null;
 }
 
-/**
- * Always returns a fully-resolved row -- creates the singleton with schema
- * defaults on first read if it doesn't exist yet, so callers (admin GET,
- * app/layout.tsx's generateMetadata) never have to special-case "no row yet".
- */
-export async function getSiteSettings(): Promise<ResolvedSiteSettings> {
-  const settings = await prisma.siteSettings.upsert({
-    where: { id: SINGLETON_ID },
-    create: { id: SINGLETON_ID },
-    update: {},
+export const getSiteSettings = cache(async (): Promise<ResolvedSiteSettings> => {
+  const settings = await prisma.siteSettings.findUnique({
+    where: { id: SITE_SETTINGS_ID },
     include: { faviconImage: true, embedImage: true },
   });
 
   return {
-    faviconImageId: settings.faviconImageId,
-    faviconUrl: imageUrl(settings.faviconImage),
-    embedImageId: settings.embedImageId,
-    embedImageUrl: imageUrl(settings.embedImage),
-    embedTitle: settings.embedTitle,
-    embedDescription: settings.embedDescription,
-    pageTitleSuffix: settings.pageTitleSuffix,
-    editingEnabled: settings.editingEnabled,
+    faviconImageId: settings?.faviconImageId ?? null,
+    faviconUrl: addressOf(settings?.faviconImage),
+    embedImageId: settings?.embedImageId ?? null,
+    embedImageUrl: addressOf(settings?.embedImage),
+    embedTitle: settings?.embedTitle ?? null,
+    embedDescription: settings?.embedDescription ?? null,
+    pageTitleSuffix: settings?.pageTitleSuffix ?? null,
+    editingEnabled: settings?.editingEnabled ?? true,
   };
+});
+
+/** What an owner tells the assistant that updates the wiki. It is not among the settings above, because no page needs it. */
+export async function getWikiHouseRules(): Promise<string | null> {
+  const settings = await prisma.siteSettings.findUnique({ where: { id: SITE_SETTINGS_ID }, select: { wikiHouseRules: true } });
+  return settings?.wikiHouseRules ?? null;
 }
 
-/**
- * For app/icon.tsx to stream bytes directly from disk (this project's
- * "no self-fetching our own API from server code" convention) -- returns
- * null when no custom favicon is set, so the caller can fall back to the
- * static app/favicon.ico. `imagePath()` re-validates the sha1 shape before
- * building a filesystem path, same defense-in-depth lib/uploads.ts already
- * does at every other call site.
- */
-export async function getFaviconAsset(): Promise<{ path: string; mime: string } | null> {
-  const settings = await prisma.siteSettings.findUnique({
-    where: { id: SINGLETON_ID },
-    include: { faviconImage: true },
-  });
-
-  const image = settings?.faviconImage;
-  if (!image) return null;
-
-  return { path: imagePath(image.sha1, image.ext), mime: image.mime };
-}
-
-/**
- * For app/opengraph-image.tsx to render the custom embed image (if any)
- * into the OG card -- same shape/reasoning as `getFaviconAsset()` above,
- * for the embed image instead of the favicon.
- */
-export async function getEmbedImageAsset(): Promise<{ path: string; mime: string } | null> {
-  const settings = await prisma.siteSettings.findUnique({
-    where: { id: SINGLETON_ID },
-    include: { embedImage: true },
-  });
-
+/** The file of the owner's picture for shared links, for app/opengraph-image.tsx. */
+export async function getSharePictureFile(): Promise<string | null> {
+  const settings = await prisma.siteSettings.findUnique({ where: { id: SITE_SETTINGS_ID }, select: { embedImage: true } });
   const image = settings?.embedImage;
-  if (!image) return null;
-
-  return { path: imagePath(image.sha1, image.ext), mime: image.mime };
+  return image ? imagePath(image.sha1, image.ext) : null;
 }

@@ -1,15 +1,15 @@
 ---
 name: typescript-coding-standards
-description: TypeScript conventions for this project — naming, type design, discriminated unions, Zod schema style, error handling, async discipline, and module layout for a strict-mode Next.js 16 codebase with no test runner and no DI framework. Use when writing or reviewing TypeScript in this repo.
+description: TypeScript conventions for this project — naming, type design, discriminated unions, Zod schema style, error handling, async discipline, and module layout for a strict-mode Next.js 16 codebase with only a few targeted tests and no DI framework. Use when writing or reviewing TypeScript in this repo.
 metadata:
   origin: JASS
 ---
 
 # TypeScript Coding Standards (JASS)
 
-You apply consistent, modern TypeScript conventions to this codebase. There is **no DI framework, no
-state-management library, and no test runner** here — dependencies are plain module imports, and
-Next.js is the only framework in play. This skill covers general TypeScript style; defer to
+You apply consistent, modern TypeScript conventions to this codebase. There is **no DI framework and no
+state-management library** here — dependencies are plain module imports, and Next.js is the only
+framework in play. This skill covers general TypeScript style; defer to
 `jass-stack-pro` for anything specific to Next.js 16, Prisma 7, Auth.js v5, or the block system, and
 to the generic `coding-standards` skill only for conventions neither of those covers.
 
@@ -47,16 +47,17 @@ export async function requireEditingEnabled(): Promise<boolean> { … }
 
 // PASS: module-level constants in UPPER_SNAKE_CASE
 const SHA1_RE = /^[a-f0-9]{40}$/;
-const PRISMA_RECORD_NOT_FOUND = "P2025";
+const MAX_HOPS = 10;
 
 // PASS: schemas suffixed *Schema; snapshot helpers suffixed *Snapshot;
-// admin editors named <area>-admin.tsx; block components named <type>-block.tsx
+// admin screens named <area>-admin.tsx; what a block shows <type>-view.tsx, its editor <type>-editor.tsx
 export const pageCreateSchema = z.object({ … });
 export function blockSnapshot(row: Block) { … }
 ```
 
-Match the closest sibling before inventing a new suffix. `require*` means "returns a boolean gate",
-`get*` means "reads and resolves", `parse*` means "validates and may fail".
+Match the closest sibling before inventing a new suffix. `require*` means "a condition for going on": a
+boolean in `lib/auth-guard.ts`, and a refusal (`refuse()`) where it gets a transaction. `get*` means "reads
+and resolves", `parse*` means "validates and may fail".
 
 ## Type Design
 
@@ -66,13 +67,13 @@ export const BLOCK_TYPES = ["hero", "ruleList", /* … */] as const;
 export type BlockType = (typeof BLOCK_TYPES)[number];
 
 // PASS: Record<Union, T> so the compiler enforces completeness
-export const blockTypeLabels: Record<BlockType, string> = { … };
+export const BLOCK_TYPE_INFO: Record<BlockType, { label: string; description: string }> = { … };
 
 // PASS: `satisfies` to keep literal inference AND get exhaustiveness
 export const blockDataSchemas = { … } as const satisfies Record<BlockType, z.ZodTypeAny>;
 
-// PASS: result unions instead of throwing for expected failures
-export type UndoOutcome = { ok: true } | { ok: false; message: string };
+// PASS: a result union where the caller has to handle each outcome
+export type RateLimitResult = { allowed: true } | { allowed: false; retryAfterSeconds: number };
 ```
 
 Prefer `type` over `interface` for data shapes here (the codebase is consistent about this). Reserve
@@ -100,13 +101,15 @@ z.object({
   }
 });
 
-// PASS: safeParse at the boundary, never parse-and-throw in a route handler
-const parsed = pageCreateSchema.safeParse(body);
-if (!parsed.success) return validationError(parsed.error);
+// PASS: one way to read a request; it limits the size and answers when something is wrong
+const body = await readBody(req, pageCreateSchema);
+if (body instanceof Response) return body;
 ```
 
 - v4, not v3: it is `error.issues`, not `error.errors`.
 - Every user-supplied string needs a `max()`. An unbounded text field is a storage-abuse surface.
+- `z.object` drops unknown keys without a word. Where the caller has to learn about a misspelled field, as
+  in the wiki entrance, use `z.strictObject`.
 - Two-stage validation is an established pattern here: validate the envelope statically, then build
   and apply the real schema once the referenced row is fetched (`buildDataSchemaFromDefinition`).
 - Keep schemas in `lib/validation/**`, not inline in a route handler, so the read path can reuse them.
@@ -116,9 +119,9 @@ if (!parsed.success) return validationError(parsed.error);
 ```ts
 // PASS: narrow the unknown, check the code you actually mean
 try {
-  await prisma.resourcePack.delete({ where: { id: pack.id } });
+  fs.unlinkSync(path);
 } catch (error) {
-  if ((error as { code?: string }).code !== PRISMA_RECORD_NOT_FOUND) throw error;
+  if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 }
 
 // PASS: preserve the cause when wrapping
@@ -126,7 +129,7 @@ throw new Error("Could not load page data", { cause: error });
 
 // FAIL: swallowing a write failure
 try {
-  await prisma.page.update({ … });
+  await callApi(`/api/pages/${id}`, { method: "PUT", body });
 } catch {
   // nothing — the admin is told it saved
 }
@@ -134,8 +137,8 @@ try {
 
 - Tolerate a specific error code, never a whole class. `catch { }` that ignores everything hides the
   one failure you needed to see.
-- Inside a `prisma.$transaction` callback, **throw** — returning a failure-shaped value commits the
-  transaction. `undoAuditEntryOrThrow` exists for exactly this reason.
+- Inside a transaction, **throw** — returning a failure-shaped value commits it. `refuse("reason")` from
+  `lib/audit-entities.ts` does that, and `changeResponse` turns it into a 409 with the reason.
 - Route handlers report through `lib/api-response.ts` (`badRequest`, `notFound`, `conflict`,
   `validationError`, `internalError`), never with an ad-hoc `NextResponse.json`.
 - Fallback-on-read is fine and established (a corrupt row must not crash a visitor's page). Never
@@ -148,7 +151,7 @@ try {
 const [ruleSections, features, posts] = await Promise.all([ … ]);
 
 // PASS: skip the round trip entirely when there is nothing to fetch
-ruleListBlockIds.length ? getRuleSectionsByBlockIds(ruleListBlockIds) : Promise.resolve([]),
+has("hero", "serverStatus") ? getSiteContent() : null,
 ```
 
 - No floating promises. Every async call is awaited or deliberately handled.
@@ -161,8 +164,8 @@ ruleListBlockIds.length ? getRuleSectionsByBlockIds(ruleListBlockIds) : Promise.
 - `lib/validation/<domain>.ts` owns that domain's schemas.
 - `app/api/<resource>/route.ts` and `.../[id]/route.ts` own the HTTP surface only — logic lives in
   `lib/`.
-- `components/<area>/<name>.tsx`, one component per file, with `"use client"` on the interactive leaf
-  rather than on a whole subtree.
+- `components/<area>/<name>.tsx`, one component per file with the small ones only it uses, and
+  `"use client"` on the interactive leaf rather than on a whole subtree.
 - **The server/client boundary is a hard constraint, not a preference.** A module a client component
   imports must not reach `lib/prisma.ts`. When a helper is needed on both sides, split it into a
   Prisma-free module (`lib/routes.ts` is the precedent).
@@ -172,7 +175,7 @@ ruleListBlockIds.length ? getRuleSectionsByBlockIds(ruleListBlockIds) : Promise.
 
 ```tsx
 // PASS: props typed inline for small components, as a named type when reused
-export function Container({ children }: { children: ReactNode }) { … }
+export function Words({ children }: { children: string }) { … }
 
 // PASS: derive, don't duplicate state
 const tagIdSet = new Set(tagIds);
@@ -180,14 +183,15 @@ const tagIdSet = new Set(tagIds);
 
 - Server components fetch and pass plain serializable props; convert `Date` to a string at the
   boundary.
-- Client components own interactivity, local UI state, and optimistic updates — and every optimistic
-  update needs a rollback to the last **server-confirmed** value.
+- Client components own interactivity and local UI state. The rows from the server stay the only lasting
+  copy: show a change early with `useChanges` (`components/admin/use-changes.ts`), which takes it back by
+  itself when the request fails.
 - Keep keys stable and meaningful (`block.id`), never the array index for reorderable lists.
 
-## Verification, Not Tests
+## Verification First, Tests Rarely
 
-There is no test runner in this project. Do not write `*.test.ts` files or reference `npm test`; the
-verification loop is:
+vitest (`npm test`) covers only security gates and data-integrity invariants; see "Testing" in
+`CLAUDE.md` before adding a `*.test.ts` file. For everything else the verification loop is:
 
 ```bash
 node --no-turbofan node_modules/typescript/lib/tsc.js --noEmit

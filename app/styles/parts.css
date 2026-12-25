@@ -1,0 +1,457 @@
+/* The width everything keeps to. */
+.wrap {
+  width: min(100% - 2 * var(--gutter), 80rem);
+  margin-inline: auto;
+}
+
+/* A word that is never torn apart at the end of a line (components/words.tsx). */
+.whole {
+  white-space: nowrap;
+}
+
+/*
+ * Tones: a field and the ink on it. By day a cover is printed in the full
+ * color. At night that would glare, so only `--tone-night` of it is mixed
+ * into the background.
+ */
+.tone-neutral {
+  --tone: var(--foreground);
+  --tone-ink: var(--background);
+  --tone-night: 9%;
+}
+
+.tone-primary {
+  --tone: var(--primary);
+  --tone-ink: var(--primary-foreground);
+  --tone-night: 24%;
+}
+
+.tone-accent,
+.tone-warning {
+  --tone: var(--accent);
+  --tone-ink: var(--accent-foreground);
+  --tone-night: 0%;
+}
+
+.tone-info {
+  --tone: var(--info);
+  --tone-ink: var(--on-info);
+  --tone-night: 24%;
+}
+
+.tone-danger {
+  --tone: var(--danger);
+  --tone-ink: var(--on-danger);
+  --tone-night: 24%;
+}
+
+/*
+ * A board with a stepped point, like the signs at a fork in a trail. It is
+ * drawn as two shapes on top of each other: the outline, and 2px smaller the
+ * fill. `--step` is one step of the point, `--inset` what the fill is smaller by.
+ */
+.board {
+  --step: 8px;
+  --inset: 0px;
+  --board-line: var(--foreground);
+  --board-fill: var(--accent);
+  --board-ink: var(--accent-foreground);
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  min-height: calc(5 * var(--step));
+  padding: 0 calc(3 * var(--step) + 0.5rem) 0 0.875rem;
+  color: var(--board-ink);
+  font-weight: 650;
+  line-height: 1.15;
+
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: var(--inset);
+    background: var(--board-line);
+    clip-path: polygon(
+      0 0,
+      calc(100% - 3 * var(--step)) 0,
+      calc(100% - 3 * var(--step)) calc(50% - 2.5 * var(--step) + var(--inset)),
+      calc(100% - 2 * var(--step)) calc(50% - 2.5 * var(--step) + var(--inset)),
+      calc(100% - 2 * var(--step)) calc(50% - 1.5 * var(--step) + var(--inset)),
+      calc(100% - var(--step)) calc(50% - 1.5 * var(--step) + var(--inset)),
+      calc(100% - var(--step)) calc(50% - 0.5 * var(--step) + var(--inset)),
+      100% calc(50% - 0.5 * var(--step) + var(--inset)),
+      100% calc(50% + 0.5 * var(--step) - var(--inset)),
+      calc(100% - var(--step)) calc(50% + 0.5 * var(--step) - var(--inset)),
+      calc(100% - var(--step)) calc(50% + 1.5 * var(--step) - var(--inset)),
+      calc(100% - 2 * var(--step)) calc(50% + 1.5 * var(--step) - var(--inset)),
+      calc(100% - 2 * var(--step)) calc(50% + 2.5 * var(--step) - var(--inset)),
+      calc(100% - 3 * var(--step)) calc(50% + 2.5 * var(--step) - var(--inset)),
+      calc(100% - 3 * var(--step)) 100%,
+      0 100%
+    );
+  }
+
+  &::after {
+    --inset: 2px;
+    background: var(--board-fill);
+  }
+}
+
+/* A sign: a link to another place. Actions on this page are buttons instead. */
+.go {
+  display: inline-block;
+  text-decoration: none;
+
+  .board {
+    --step: 9.6px;
+    --board-fill: var(--tone);
+    --board-ink: var(--tone-ink);
+    --board-line: color-mix(in oklab, var(--foreground) var(--day), var(--board-fill));
+    min-height: 3rem;
+  }
+
+  /* On the yellow cover the first sign is black, and the plain one has the color of the cover. */
+  &.tone-primary .board {
+    --board-fill: color-mix(in oklab, var(--foreground) var(--day), var(--accent));
+    --board-ink: color-mix(in oklab, var(--accent) var(--day), var(--accent-foreground));
+  }
+
+  &.tone-neutral .board {
+    --board-fill: color-mix(in oklab, var(--accent) var(--day), var(--background));
+    --board-ink: color-mix(in oklab, var(--accent-foreground) var(--day), var(--foreground));
+    --board-line: var(--line);
+  }
+
+  /* On a field of another color, such as a banner. */
+  &.go--on-tone .board {
+    --board-fill: var(--background);
+    --board-ink: var(--foreground);
+    --board-line: color-mix(in oklab, var(--foreground) var(--day), var(--line));
+  }
+
+  &:hover .board {
+    text-decoration: underline 2px;
+    text-underline-offset: 0.32em;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* In steps, because the world is made of blocks. */
+  .go .board {
+    transition: transform 0.18s steps(3);
+  }
+
+  .go:hover .board {
+    transform: translateX(6px);
+  }
+}
+
+/* A button: something happens here. */
+.btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  min-height: 3rem;
+  padding: 0.25rem 1.25rem;
+  border: 0;
+  background: var(--foreground);
+  color: var(--background);
+  font-weight: 650;
+  line-height: 1.1;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+
+  /* After a tap, a phone keeps this state until something else is tapped. */
+  @media (hover: hover) {
+    &:hover {
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+  }
+
+  &:active {
+    background: var(--primary-hover);
+    color: var(--primary-foreground);
+  }
+
+  &[aria-pressed="true"] {
+    background: var(--foreground);
+    color: var(--background);
+  }
+}
+
+/* The other choice: an outline only. */
+.btn--quiet {
+  background: none;
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 var(--pen) var(--line);
+
+  @media (hover: hover) {
+    &:hover {
+      box-shadow: none;
+    }
+  }
+}
+
+/* Something is lost by this one. */
+.btn--danger {
+  background: var(--danger);
+  color: var(--on-danger);
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--foreground);
+      color: var(--background);
+    }
+  }
+
+  &:active {
+    background: var(--foreground);
+    color: var(--background);
+  }
+}
+
+/* For rows and toolbars. Fingers get the full size. */
+.btn--small {
+  min-height: 2.25rem;
+  padding-inline: 0.875rem;
+  gap: 0.5rem;
+  font-size: var(--text-sm);
+
+  &.btn--quiet {
+    box-shadow: inset 0 0 0 var(--pen-thin) var(--border-strong);
+  }
+
+  @media (pointer: coarse) {
+    min-height: 2.75rem;
+  }
+}
+
+.btn--icon {
+  width: 2.25rem;
+  padding: 0;
+
+  @media (pointer: coarse) {
+    width: 2.75rem;
+  }
+}
+
+.btn:is(:disabled, [aria-disabled="true"]) {
+  background: var(--surface-2);
+  color: var(--muted);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* The painted mark on a trail: you are here, or: this is up. */
+.blaze {
+  display: inline-block;
+  flex: none;
+  width: 0.4375rem;
+  height: 1.0625rem;
+  background: currentColor;
+  vertical-align: -0.14em;
+}
+
+.blaze--online {
+  background: var(--online);
+}
+
+.blaze--offline {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--offline);
+}
+
+/* Half painted: not known yet. */
+.blaze--unknown {
+  background: linear-gradient(var(--offline) 0 0) 0 100% / 100% 50% no-repeat;
+  box-shadow: inset 0 0 0 2px var(--offline);
+}
+
+/* Whether a server is up. */
+.status {
+  display: flex;
+  align-items: baseline;
+  gap: 0.625rem;
+  line-height: 1.35;
+
+  strong {
+    font-weight: 650;
+  }
+}
+
+/* A number in a box, as on the posts in the big drawing. */
+.number {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: max-content;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding-inline: 0.1875rem;
+  border: var(--pen) solid currentColor;
+  font: 750 0.9375rem / 1 var(--font-sans);
+  white-space: nowrap;
+}
+
+/* The color of a tag is only a dot beside its name: colors are picked freely, and the name must stay readable. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  font-weight: 550;
+
+  &::before {
+    content: "";
+    flex: none;
+    width: 0.75rem;
+    height: 0.75rem;
+    background: var(--tag, var(--accent));
+    box-shadow: 0 0 0 1.5px var(--line);
+  }
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
+/* A choice among a few: tags in the news, write or preview. */
+.pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+
+  button {
+    appearance: none;
+    min-height: 2.75rem;
+    padding: 0 0.875rem;
+    border: var(--pen-thin) solid var(--border-strong);
+    background: none;
+    font-weight: 550;
+    cursor: pointer;
+  }
+
+  button:hover {
+    border-color: var(--foreground);
+  }
+
+  button[aria-pressed="true"] {
+    border-color: var(--foreground);
+    background: var(--foreground);
+    color: var(--background);
+  }
+}
+
+/* Links in running text: ink with a colored line, so they are readable whatever the color is. */
+.link,
+.text a,
+.prose a {
+  text-decoration: underline 2px var(--primary);
+  text-underline-offset: 0.22em;
+
+  &:hover {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    text-decoration: none;
+  }
+}
+
+/* A short text of whole sentences. */
+.text {
+  max-width: var(--measure);
+  font-size: var(--text-read);
+  line-height: var(--text-read--line-height);
+}
+
+/* The one kind of window. It is cut out of the page, so it has an outline and no shadow. */
+.dialog {
+  width: calc(100% - 2rem);
+  max-width: 34rem;
+  max-height: 90dvh;
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: var(--pen) solid var(--line);
+  background: var(--background);
+  color: var(--foreground);
+
+  &::backdrop {
+    background: rgb(0 0 0 / 0.6);
+  }
+}
+
+.dialog--wide {
+  max-width: 52rem;
+}
+
+.dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  overflow-wrap: anywhere;
+
+  h2 {
+    font-size: var(--text-xl);
+  }
+}
+
+.dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+
+/* What happened just now, in a corner of the screen. */
+.toast {
+  pointer-events: auto;
+  border: var(--pen) solid var(--line);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 1rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.toast--error {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  width: 100%;
+  padding-left: 1rem;
+  border-color: var(--danger);
+  border-left-width: 0.4375rem;
+}
+
+/* High-contrast mode drops backgrounds, so painted shapes get a real edge. */
+@media (forced-colors: active) {
+  .board,
+  .btn {
+    border: 2px solid;
+  }
+
+  .board::before,
+  .board::after {
+    display: none;
+  }
+
+  .blaze,
+  .swatch,
+  .tag::before {
+    forced-color-adjust: none;
+  }
+
+  .pick button[aria-pressed="true"] {
+    border: 3px solid Highlight;
+  }
+}

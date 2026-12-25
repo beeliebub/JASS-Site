@@ -40,7 +40,7 @@ node --no-turbofan node_modules/eslint/bin/eslint.js
 node --no-turbofan node_modules/prisma/build/index.js generate
 node --no-turbofan node_modules/prisma/build/index.js migrate dev --name <name>
 
-# tsx scripts (seed, create-admin) — tsx's CLI re-spawns itself, so --no-turbofan
+# tsx scripts (seed, backup) — tsx's CLI re-spawns itself, so --no-turbofan
 # on the parent never reaches the crashing child. Use the in-process register hook:
 node --no-turbofan -r tsx/cjs prisma/seed.ts
 
@@ -69,7 +69,7 @@ Run the expensive step last. `npm run build` is slow; do not use it as your firs
 | `Cannot find module '@/app/generated/prisma/client'` | The Prisma client has not been generated (it is gitignored) | `node --no-turbofan node_modules/prisma/build/index.js generate` |
 | `Property 'x' does not exist on type` after a schema change | Generated client is stale | Regenerate the client, then re-run typecheck |
 | `Type 'X' is not assignable…` on a route handler's second arg | Next 16 params are a Promise | `{ params }: { params: Promise<{ id: string }> }`, then `const { id } = await params` |
-| `'error' is of type 'unknown'` | `strict` mode catch bindings | Narrow it: `(error as { code?: string }).code`, as the existing code does for Prisma `P2025` |
+| `'error' is of type 'unknown'` | `strict` mode catch bindings | Narrow it: `(error as { code?: string }).code`, or check the class first, as `lib/audit-undo.ts` does for Prisma `P2002` |
 | Zod `.errors` does not exist | Zod v4 | Use `error.issues` (see `validationError` in `lib/api-response.ts`) |
 | Object literal may only specify known properties, on a Prisma `where`/`data` | Field renamed or removed in the schema | Check `prisma/schema.prisma`; regenerate |
 | Implicit `any` in a `.map()`/`.filter()` callback | Inference lost through an untyped intermediate | Type the source array, not the callback parameter |
@@ -78,12 +78,12 @@ Run the expensive step last. `npm run build` is slow; do not use it as your firs
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `You're importing a component that needs …` / `better-sqlite3` in the client bundle | A client component imports a module that transitively pulls in `lib/prisma.ts` | Split the shared piece into a Prisma-free module — this is exactly why `lib/routes.ts` and `lib/validation/nav-items.ts` exist |
+| `You're importing a component that needs …` / `better-sqlite3` in the client bundle | A client component imports a module that transitively pulls in `lib/prisma.ts` | Split the shared piece into a Prisma-free module — this is exactly why `lib/routes.ts` and `lib/audit-entity-types.ts` exist |
 | `useState`/`useEffect`/event handler errors in a server component | Missing `"use client"`, or an interactive component rendered from a server module | Add the directive to the interactive leaf, not to the whole tree |
 | Non-serializable prop error crossing into a client component | Passing a `Date`, class instance, or function | Convert at the boundary (`.toISOString()`, as `page-renderer.tsx` does) |
 | Middleware not running / auth redirect missing | Middleware in this version is **`proxy.ts`**, not `middleware.ts` | Edit `proxy.ts`; check its `config.matcher` |
 | Route builds as dynamic when it should be static (or vice versa) | A request-time API used in a page that had no data dependency | Read the build output's route table; consult `node_modules/next/dist/docs/` before adding a cache directive |
-| A page renders but is fully non-interactive, with CSP violations in the console | The CSP in `next.config.ts` blocking the App Router's unnonced inline scripts | `script-src` needs `'unsafe-inline'` here — this is deliberate and documented; do not "harden" it without a nonce strategy |
+| A page renders but is fully non-interactive, with CSP violations in the console | Its scripts lack the nonce that `proxy.ts` makes for each request: the page was rendered ahead of time, or the proxy's matcher leaves it out | Render the page on request and keep it inside the matcher. An inline script of our own gets its hash into the policy, like `THEME_SCRIPT`. Never loosen `script-src` |
 
 ## Prisma 7-Specific Issues
 

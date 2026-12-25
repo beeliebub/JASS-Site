@@ -1,0 +1,227 @@
+/*
+ * What only edit mode shows on the page itself: the settings of single items, and what fields need in titles, on signs
+ * and in covers.
+ */
+
+/* The bar above a block. Its name and its buttons keep their places, whatever stands between them. On a phone that goes below them. */
+.block-bar {
+  border-block: var(--pen-thin) solid var(--border-strong);
+  background: var(--surface-2);
+  font-size: var(--text-sm);
+  line-height: 1.375rem;
+
+  > .wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.375rem 1.5rem;
+    padding-block: 0.375rem;
+
+    @media (width < 48rem) {
+      column-gap: 0.75rem;
+    }
+  }
+
+  /* As high as the buttons. */
+  strong {
+    padding-block: 0.4375rem;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+
+    @media (width < 48rem) {
+      flex: 1 1 6rem;
+    }
+
+    @media (pointer: coarse) {
+      padding-block: 0.6875rem;
+    }
+  }
+}
+
+.block-bar__settings {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 1.25rem;
+  min-width: 0;
+
+  &:empty {
+    display: none;
+  }
+
+  @media (width < 48rem) {
+    flex-basis: 100%;
+    order: 1;
+    padding-bottom: 0.375rem;
+  }
+}
+
+.block-bar__settings--below {
+  flex-basis: 100%;
+  padding-bottom: 0.375rem;
+}
+
+.block-bar__buttons {
+  display: flex;
+  flex: none;
+  gap: 0.375rem;
+  margin-left: auto;
+}
+
+.item-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  margin-top: 0.75rem;
+  color: var(--foreground);
+  font: 400 var(--text-sm) / var(--text-sm--line-height) var(--font-sans);
+  --focus: var(--foreground);
+
+  /* As large as the fields that open in it. */
+  @media (pointer: coarse) {
+    font-size: 1rem;
+  }
+}
+
+.item-settings--paper {
+  position: relative;
+  padding: 0.75rem 0.875rem;
+  border: var(--pen-thin) solid var(--border-strong);
+  background: var(--background);
+
+  .item-settings__buttons {
+    margin-left: auto;
+  }
+}
+
+.rule > .item-settings {
+  grid-column: 2;
+}
+
+/* A setting that is typed. Room for a longer text is kept free, so its neighbors stay where they are when the field opens. */
+.text-setting {
+  display: flex;
+  flex: 1 1 16rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.625rem 0.875rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  .item-settings > & {
+    flex-basis: 100%;
+  }
+
+  @media (pointer: coarse) {
+    min-height: 2.75rem;
+  }
+}
+
+.text-setting__text {
+  flex: 1;
+  min-width: 8rem;
+}
+
+/* The number of a title and the name of a setting stand beside the first line of the text, also while the text is a button. */
+:is(.rule__title, .entry__title, .text-setting) .editable {
+  display: block;
+  width: fit-content;
+}
+
+/*
+ * The letters of a title are taller than its lines. Some browsers would show a scrollbar for that, and a selected line
+ * would cover the letters above it.
+ */
+:is(h1, h2, h3, .sign__title) .editable-field {
+  overflow: hidden;
+
+  &::selection {
+    background: color-mix(in oklab, var(--accent) 40%, transparent);
+    color: var(--foreground);
+  }
+}
+
+/* Room for the outlines of two fields, one above the other. */
+:is(.rule__text, .step__text, .entry__kind, .entry__text, .section__margin h2 + p):has(.editable, .editable-field) {
+  margin-top: 1rem;
+}
+
+.sign .board:has(.editable, .editable-field) {
+  row-gap: 0.875rem;
+}
+
+/* The outline of a title that is being typed must not cover its number, which may have two digits. */
+.entry__title:has(.editable, .editable-field) {
+  grid-template-columns: minmax(1.5rem, auto) minmax(0, 1fr);
+  column-gap: 0.875rem;
+}
+
+/* They need a line of their own, below the text. */
+.entry:has(> .item-settings) {
+  grid-row: span 3;
+
+  > .item-settings {
+    align-self: start;
+  }
+
+  @media (width >= 48rem) {
+    &:last-child:nth-child(odd) {
+      grid-row: auto;
+      grid-template-rows: 0.7fr auto auto 1fr;
+
+      > .item-settings {
+        grid-area: 3 / 2;
+      }
+    }
+  }
+
+  @media (width < 48rem) {
+    grid-row: auto;
+
+    > .item-settings {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
+/* A sign that is being written on leads nowhere, so it doesn't move under the pointer. */
+.go:not(a):hover .board {
+  transform: none;
+}
+
+/* A field on a sign is as wide as what is typed. The sign grows with it. */
+.go .board .editable-field {
+  width: auto;
+  min-width: 6em;
+  max-width: calc(100% + 1rem);
+  field-sizing: content;
+}
+
+/*
+ * The name is wider than its column. While it is typed its letters are smaller, so that a longer one can be read as
+ * well, but the field stays as high as the name.
+ */
+.hero__name {
+  .editable {
+    max-width: none;
+  }
+
+  .editable-field {
+    --most: calc(100vw - 2 * var(--gutter));
+    width: auto;
+    min-width: min(6em, var(--most));
+    max-width: var(--most);
+    height: calc(0.8 * var(--size) + 0.5rem);
+    overflow: hidden;
+    font-size: min(0.7 * var(--size), 4rem);
+    line-height: calc(0.8 * var(--size));
+    white-space: nowrap;
+  }
+}
+
+.join__address:has(.editable, .editable-field) {
+  margin-top: 0.375rem;
+  user-select: auto;
+}

@@ -1,19 +1,13 @@
-// `nav` was removed -- SiteHeader/SiteFooter now read the
-// admin-manageable header nav from `getNavTree()` (lib/content.ts) instead.
-// name/tagline/ip stay: they're still used as ContentBlock fallback
-// defaults in lib/content.ts's getSiteContent().
+/** What the site calls itself where nobody has written anything else yet. */
 export const siteConfig = {
   name: "JASS",
   tagline: "Just A Simple Server — survival worth logging back into.",
+  description:
+    "JASS is a Minecraft: Java Edition survival server. Copy the address, read the rules and look up commands in the wiki.",
   ip: "justasimpleserver.net",
 } as const;
 
-/** Shared browser-tab title format for every protected `Page` row and every
- * admin-created custom page (Home excluded -- see app/page.tsx's
- * generateMetadata for why it has its own fallback logic instead). `suffix`
- * is the resolved `SiteSettings.pageTitleSuffix` (admin-configurable),
- * falling back to `siteConfig.name` when unset -- callers pass
- * `settings.pageTitleSuffix ?? siteConfig.name`. `"Rules"` -> `"Rules — JASS"`. */
+/** Title of a browser tab: "Rules — JASS". An admin can choose the part behind the dash. */
 export function formatPageTitle(title: string, suffix: string): string {
   return `${title} — ${suffix}`;
 }

@@ -1,38 +1,35 @@
-import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
-import { Container } from "@/components/container";
-import { SiteChrome } from "@/components/pages/site-chrome";
-import { getPageBySlug } from "@/lib/content";
-import { formatPageTitle, siteConfig } from "@/lib/site-config";
-import { getSiteSettings } from "@/lib/site-settings";
+import { StaffPage } from "@/components/account/staff-page";
+import { AdminSection } from "@/components/admin/page-parts";
+import { describePage } from "@/lib/page-metadata";
+import { getSession } from "@/lib/session";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const [page, settings] = await Promise.all([getPageBySlug("panel"), getSiteSettings()]);
-  return {
-    title: page ? formatPageTitle(page.title, settings.pageTitleSuffix ?? siteConfig.name) : "Panel",
-    robots: { index: false, follow: false },
-  };
-}
+export const generateMetadata = () => describePage({ title: "Server panel" });
 
+/** Where the panel is installed it answers at this address itself (docs/DEPLOYMENT.md), and nobody sees this page. */
 export default async function PanelFallbackPage() {
-  const session = await auth();
-  if (!session?.user) redirect("/login?next=%2Fpanel");
+  if (!(await getSession())?.user) redirect("/login?next=%2Fpanel");
 
   return (
-    <SiteChrome theme={null} customThemeTokens={null}>
-      <Container className="flex flex-1 flex-col items-start gap-4 py-16">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">Server panel</h1>
-        <p className="max-w-prose text-sm text-pretty text-muted">
-          Production panel requests are served by the separate JASS Panel daemon. This fallback appears when the website receives
-          the request instead.
+    <StaffPage title="Server panel" lead="The panel is not connected to this website, so there is nothing to see here yet.">
+      <AdminSection title="What it is for">
+        <p className="text">With the panel you can start, stop and watch the Minecraft server. It is a program of its own, which has to be installed on the server.</p>
+      </AdminSection>
+      <AdminSection title="If you look after the server">
+        <p className="text">
+          Install the panel, and take the last step of its installation as well: it connects the panel to this address. If it worked here before, that connection is
+          what got lost.
         </p>
-        {/* Keep the fallback navigation as a full document request. */}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/admin" className="text-sm font-medium text-primary underline-offset-4 hover:underline">
-          Return to site administration
-        </a>
-      </Container>
-    </SiteChrome>
+      </AdminSection>
+      <AdminSection title="If you don’t">
+        <div className="flex flex-col items-start gap-6">
+          <p className="text">Ask the owner of the site. There is nothing you can do about it here.</p>
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- leaves with a full page load, the way it was reached. */}
+          <a href="/admin" className="go tone-primary">
+            <span className="board">Back to Admin</span>
+          </a>
+        </div>
+      </AdminSection>
+    </StaffPage>
   );
 }

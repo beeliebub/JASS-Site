@@ -1,0 +1,289 @@
+/*
+ * The cover of a page: a field in one ink, the title, one drawing. By day the
+ * field has the full color of its tone; at night only a part of it is mixed
+ * into the background, so the page is still recognized without glaring.
+ */
+.cover,
+.banner {
+  background: color-mix(in oklab, var(--tone) var(--day), color-mix(in oklab, var(--tone) var(--tone-night), var(--background)));
+  color: color-mix(in oklab, var(--tone-ink) var(--day), var(--foreground));
+  --focus: color-mix(in oklab, var(--tone-ink) var(--day), var(--foreground));
+
+  > .wrap {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    column-gap: var(--col);
+
+    @media (width < 48rem) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
+
+/* Smaller when it is long, and when its widest word would not fit into a line (components/blocks/views/title-size.ts). */
+.cover h1 {
+  --size: var(--text-4xl);
+  font-size: min(var(--size), 96cqi / var(--widest-word, 1));
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.022em;
+  overflow-wrap: break-word;
+
+  &[data-long] {
+    --size: var(--text-3xl);
+    line-height: 1.08;
+  }
+}
+
+.cover__text,
+.hero__text {
+  container-type: inline-size;
+}
+
+.cover__text {
+  grid-column: 1 / span 7;
+  align-self: center;
+  padding-block: clamp(2.5rem, 5.5vw, 5rem) clamp(2.5rem, 6vw, 5.5rem);
+
+  /* Without a drawing beside it: wider and lower. */
+  &:only-child {
+    grid-column: 1 / span 9;
+    padding-block: clamp(2rem, 3.6vw, 3.25rem);
+  }
+
+  @media (width < 48rem) {
+    &,
+    &:only-child {
+      grid-column: 1 / -1;
+      padding-bottom: 1.5rem;
+    }
+  }
+}
+
+/* What kind of page this is, after the way back: "Wiki / Enchantment". */
+.cover__kind {
+  /* Above the title, whose large letters reach up to here and would take the clicks. */
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 0.875rem;
+  font-size: 1.125rem;
+  font-weight: 620;
+
+  > nav {
+    display: contents;
+  }
+
+  /* An open field stays behind the slash instead of going to the next line. */
+  > p:has(.editable-field) {
+    display: flex;
+  }
+
+  a {
+    text-decoration: underline 1px;
+    text-underline-offset: 0.3em;
+
+    &:hover {
+      text-decoration-thickness: 3px;
+    }
+
+    @media (pointer: coarse) {
+      min-width: 2.75rem;
+      padding: 0.625rem 0.375rem;
+      margin: -0.625rem -0.375rem;
+    }
+  }
+
+  /* The slash is only for the eye: a screen reader hears a list of links. */
+  a + a::before,
+  nav + p::before {
+    content: "/" / "";
+    display: inline-block;
+    padding-inline: 0.5em;
+    font-weight: 450;
+  }
+}
+
+.cover__lead {
+  max-width: 36rem;
+  margin-top: 1.875rem;
+  font-size: var(--text-lead);
+  font-weight: 450;
+  line-height: var(--text-lead--line-height);
+  text-wrap: balance;
+
+  @media (width < 48rem) {
+    margin-top: 1.25rem;
+  }
+}
+
+.cover__go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.75rem;
+}
+
+/* The drawing stands over the lower edge, as if it had been put down there. */
+.cover__plate {
+  position: relative;
+  grid-column: 8 / -1;
+  align-self: end;
+  margin-block: 2rem -2.75rem;
+
+  /* On the darkest cover it stays inside, like a patch that was cut out. */
+  .tone-neutral > .wrap > & {
+    margin-bottom: clamp(1.5rem, 3vw, 2.5rem);
+  }
+
+  @media (width < 48rem) {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: min(100%, 24rem);
+    margin-bottom: -1.75rem;
+  }
+}
+
+/* "Not found" fills the screen: here the world ends, and there is no ground to put a footer on. */
+.cover--lost {
+  display: grid;
+  align-items: center;
+  flex: 1;
+
+  .cover__text {
+    position: relative;
+    z-index: 1;
+    grid-row: 1;
+  }
+
+  /* The title may run into the sky of the drawing. The text below it ends where the ground begins: five of the seven columns. */
+  .cover__lead {
+    max-width: min(27rem, 69%);
+  }
+
+  .cover__plate {
+    grid-row: 1;
+    grid-column: 6 / -1;
+    align-self: center;
+    margin-bottom: 0;
+  }
+
+  @media (width < 48rem) {
+    .cover__lead {
+      max-width: 27rem;
+    }
+
+    .cover__plate {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      margin-bottom: 1.5rem;
+    }
+  }
+}
+
+/* --- A band across the page --- */
+
+.banner {
+  margin-top: var(--gap);
+
+  /* A cover may have no color at night. A band has to, or it wouldn't be one. */
+  &:is(.tone-accent, .tone-warning) {
+    --tone-night: 16%;
+  }
+
+  &:first-child,
+  .banner + & {
+    margin-top: 0;
+  }
+
+  > .wrap {
+    align-items: center;
+    padding-block: 3rem;
+  }
+
+  h2 {
+    font-size: var(--text-3xl);
+    font-weight: 800;
+    line-height: 1.06;
+    letter-spacing: -0.018em;
+  }
+
+  p {
+    max-width: var(--measure);
+    margin-top: 0.75rem;
+    font-size: 1.125rem;
+    line-height: 1.5;
+  }
+
+  &.tone-neutral .pa {
+    stroke: color-mix(in oklab, var(--background) var(--day), var(--i-line));
+  }
+}
+
+.banner__text {
+  grid-column: 1 / span 8;
+
+  .banner--plate & {
+    grid-column: 5 / span 5;
+  }
+}
+
+/* The drawing stands out at the top, unless that is where another band or the header is. */
+.banner__plate {
+  --out: -5.5rem;
+  grid-column: 1 / span 4;
+  margin-block: var(--out) -0.75rem;
+
+  :is(.banner:first-child, .banner + .banner) & {
+    --out: -0.75rem;
+  }
+}
+
+.banner__go {
+  grid-column: 10 / -1;
+  justify-self: end;
+
+  .board {
+    padding-block: 0.5rem;
+  }
+}
+
+@media (width < 64rem) {
+  .banner > .wrap {
+    row-gap: 1.5rem;
+  }
+
+  .banner__text,
+  .banner__go {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  .banner--plate :is(.banner__text, .banner__go) {
+    grid-column: 5 / -1;
+  }
+
+  .banner__plate {
+    grid-row: 1 / span 2;
+    align-self: end;
+  }
+}
+
+@media (width < 48rem) {
+  .banner > .wrap {
+    row-gap: 1.25rem;
+    padding-block: 2rem;
+  }
+
+  .banner__plate {
+    --out: -4.5rem;
+    grid-row: auto;
+    width: min(70%, 16rem);
+    margin-bottom: 0;
+  }
+
+  .banner__plate,
+  .banner--plate :is(.banner__text, .banner__go) {
+    grid-column: 1 / -1;
+  }
+}

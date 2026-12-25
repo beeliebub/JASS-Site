@@ -1,18 +1,17 @@
-import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
-import { getSessionUser, requireAdmin, requireEditingEnabled } from "@/lib/auth-guard";
-import { apiSuccess, badRequest, conflict, editingDisabled, internalError, unauthorized, validationError } from "@/lib/api-response";
-import { blockDefinitionCreateSchema } from "@/lib/validation/block-definitions";
+import { randomUUID } from "node:crypto";
+import { apiSuccess, editingDisabled, internalError, unauthorized } from "@/lib/api-response";
+import { blockFieldRow, requireFreeName } from "@/lib/audit-entities";
 import { blockDefinitionSnapshot, recordAuditLog } from "@/lib/audit-log";
+import { requireAdmin, requireEditingEnabled } from "@/lib/auth-guard";
+import { changeResponse } from "@/lib/change-response";
+import { prisma } from "@/lib/prisma";
+import { readBody } from "@/lib/request-body";
+import { blockDefinitionCreateSchema } from "@/lib/validation/block-definitions";
 
-/**
- * Not admin-gated -- same "not sensitive" reasoning as `GET /api/tags`:
- * block-type definitions (name/fields/layout) aren't sensitive, and the
- * page builder's "Add block" picker needs to read this list too, not just
- * the admin block-type builder. Only admins ever see the page builder in
- * the first place, so there's no real exposure either way.
- */
+/** For the window that adds a block to a page. */
 export async function GET() {
+  if (!(await requireAdmin())) return unauthorized();
+
   try {
     const definitions = await prisma.blockDefinition.findMany({
       include: { fields: { orderBy: { order: "asc" } }, _count: { select: { blocks: true } } },
@@ -20,58 +19,25 @@ export async function GET() {
     });
     return apiSuccess(definitions);
   } catch (error) {
-    return internalError(error);
+    return internalError(error, "listing the own blocks");
   }
 }
 
-/**
- * Creates a new admin-defined block type. Definition authorship is
- * OWNER + ADMIN (same as every other site-editing action), not
- * OWNER-only -- only user-account management is OWNER-only.
- */
+/** Designing an own block is site editing like any other: not limited to owners. */
 export async function POST(req: Request) {
   if (!(await requireAdmin())) return unauthorized();
   if (!(await requireEditingEnabled())) return editingDisabled();
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return badRequest("Request body must be valid JSON.");
-  }
+  const body = await readBody(req, blockDefinitionCreateSchema);
+  if (body instanceof Response) return body;
+  const { fields, ...definition } = body;
 
-  const parsed = blockDefinitionCreateSchema.safeParse(body);
-  if (!parsed.success) return validationError(parsed.error);
-
-  const user = await getSessionUser();
-
-  try {
-    const existing = await prisma.blockDefinition.findUnique({ where: { key: parsed.data.key } });
-    if (existing) return conflict(`A block type with key "${parsed.data.key}" already exists.`);
-
-    const definition = await prisma.$transaction(async (tx) => {
+  return changeResponse(
+    "Own block",
+    async (tx, { actorEmail }) => {
+      await requireFreeName(tx.blockDefinition, "", definition.name);
       const created = await tx.blockDefinition.create({
-        data: {
-          key: parsed.data.key,
-          name: parsed.data.name,
-          description: parsed.data.description ?? null,
-          layout: parsed.data.layout,
-          renderMode: parsed.data.renderMode,
-          htmlTemplate: parsed.data.htmlTemplate ?? null,
-          remapThemeColors: parsed.data.remapThemeColors,
-          createdBy: user?.email,
-          fields: {
-            create: parsed.data.fields.map((field) => ({
-              key: field.key,
-              label: field.label,
-              fieldType: field.fieldType,
-              order: field.order,
-              required: field.required,
-              helpText: field.helpText ?? null,
-              config: JSON.stringify(field.config),
-            })),
-          },
-        },
+        data: { ...definition, key: randomUUID(), createdBy: actorEmail, fields: { create: fields.map(blockFieldRow) } },
         include: { fields: true },
       });
       await recordAuditLog(tx, {
@@ -80,19 +46,10 @@ export async function POST(req: Request) {
         action: "create",
         before: null,
         after: blockDefinitionSnapshot(created),
-        actorEmail: user?.email,
+        actorEmail,
       });
       return created;
-    });
-
-    // No page currently reads this list server-side (the block-type builder
-    // and the page-builder's "Add block" picker both fetch it client-side),
-    // but revalidate the admin section it will live under anyway, matching
-    // every other admin-mutation route's convention of revalidating its own
-    // admin page.
-    revalidatePath("/admin/block-types");
-    return apiSuccess(definition, { status: 201 });
-  } catch (error) {
-    return internalError(error);
-  }
+    },
+    { status: 201 },
+  );
 }

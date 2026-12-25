@@ -1,57 +1,35 @@
 import type { NextConfig } from "next";
 
 const securityHeaders = [
-  {
-    key: "Content-Security-Policy",
-    // script-src needs 'unsafe-inline' alongside 'self': the App Router
-    // injects unnonced inline <script> tags on every page to stream the RSC
-    // payload (self.__next_f.push(...)). Without 'unsafe-inline' here the
-    // browser blocks those tags outright and the page never hydrates -
-    // verified locally: a strict `script-src 'self'` policy left every page
-    // fully static (no client interactivity) with CSP violations logged to
-    // the console for each inline script. Next's own CSP guide
-    // (node_modules/next/dist/docs/01-app/02-guides/content-security-policy.md,
-    // "Without Nonces" section) recommends this exact allowance for apps not
-    // using per-request nonces. A nonce-based policy (via proxy.ts) would
-    // remove the need for 'unsafe-inline' but requires opting every page
-    // into dynamic rendering - deferred for now ("tighten to a
-    // nonce-based policy later if desired, don't block on it now").
-    // img-src additionally allows https: the new `image` block
-    // type takes an admin-supplied absolute URL with no upload pipeline /
-    // configured domain allow-list, so the source could be any HTTPS host.
-    // Still no plain http: or arbitrary scheme.
-    value:
-      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
-  },
-  {
-    key: "X-Content-Type-Options",
-    value: "nosniff",
-  },
-  {
-    key: "Referrer-Policy",
-    value: "strict-origin-when-cross-origin",
-  },
-  {
-    key: "Permissions-Policy",
-    value: "camera=(), microphone=(), geolocation=()",
-  },
-  {
-    key: "Strict-Transport-Security",
-    value: "max-age=63072000; includeSubDomains",
-  },
-  {
-    key: "X-Frame-Options",
-    value: "DENY",
-  },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  // For this address only: a live map on a subdomain may still have to answer without HTTPS.
+  { key: "Strict-Transport-Security", value: "max-age=63072000" },
+  { key: "X-Frame-Options", value: "DENY" },
 ];
 
+// Answers of the API are data and pictures. Opened directly, they may load and
+// run nothing. The policy of the pages is made per request in proxy.ts.
+const apiHeaders = [{ key: "Content-Security-Policy", value: "default-src 'none'; frame-ancestors 'none'" }];
+
 const nextConfig: NextConfig = {
+  // Which framework the site runs on is nobody's business.
+  poweredByHeader: false,
+  // Caddy compresses (see Caddyfile). It knows zstd, which packs the drawings, sent once as HTML and once as data, far smaller.
+  compress: false,
+  // Only the site's own uploads may be scaled, so nobody can make the server work on other files.
+  images: {
+    localPatterns: [{ pathname: "/api/uploads/images/**", search: "" }],
+    // Without a limit the scaled copies may take half of the free disk, which the backups need too.
+    maximumDiskCacheSize: 500_000_000,
+  },
   async headers() {
     return [
-      {
-        source: "/(.*)",
-        headers: securityHeaders,
-      },
+      { source: "/(.*)", headers: securityHeaders },
+      { source: "/api/(.*)", headers: apiHeaders },
+      // Every page names these, and without a time browsers ask for them again and again.
+      { source: "/:file(favicon\\.ico|apple-icon\\.png|share-picture\\.png)", headers: [{ key: "Cache-Control", value: "public, max-age=3600" }] },
     ];
   },
 };

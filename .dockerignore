@@ -1,0 +1,32 @@
+# Kept out of the image build. Secrets and the live site's data must never end
+# up in an image layer, and files that change while the site runs would make
+# every update rebuild from scratch.
+
+# Secrets and settings: the container gets these at runtime (docker-compose.yml)
+.env*
+
+# The live site's database, uploads and backups
+/data
+/uploads
+/backups
+/prisma/*.db*
+
+# Rebuilt inside the image, for the image's own platform and Node version
+/node_modules
+/.next
+/app/generated
+*.tsbuildinfo
+next-env.d.ts
+
+# Not needed to build or run the site
+/.git
+/.claude
+/.agents
+/.codex
+/.codex-remote-attachments
+/docs
+/test
+/coverage
+**/*.test.ts
+*.md
+*.log

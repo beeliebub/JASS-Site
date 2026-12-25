@@ -1,0 +1,123 @@
+/* A word longer than its line, such as an address, is broken. Otherwise it would make the whole page wider. */
+main {
+  overflow-wrap: break-word;
+}
+
+/*
+ * A section of a page hangs from a line, with its heading in the margin and
+ * the content beside it. The content of every block starts in the same column
+ * (components/blocks/section.tsx).
+ */
+.section {
+  margin-top: var(--gap);
+
+  > .wrap {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 1.75rem var(--col);
+    padding-top: 1.375rem;
+    border-top: var(--pen) solid var(--line);
+  }
+
+  @media (width < 48rem) {
+    > .wrap {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 1.25rem;
+    }
+  }
+}
+
+.section--plain {
+  margin-top: calc(var(--gap) * 0.72);
+
+  > .wrap {
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
+/*
+ * A text and what goes with it: a table, a picture, a notice. Several in a row
+ * read as one text, however many blocks they are, so they stand as close as
+ * the parts of a text do. After a heading in the margin a line has to say that
+ * this heading is over.
+ */
+.section--flow {
+  margin-top: calc(var(--gap) * 0.72);
+
+  > .wrap {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .section--flow + & {
+    margin-top: 2.25rem;
+  }
+
+  .section--flow + &:has(.prose > :is(h1, h2):first-child) {
+    margin-top: 3.5rem;
+  }
+
+  .section:not(.section--flow, .section--plain) + & {
+    margin-top: var(--gap);
+
+    > .wrap {
+      padding-top: 1.375rem;
+      border-top: var(--pen) solid var(--line);
+    }
+  }
+}
+
+/* In edit mode a block stands between two bars, which set it apart already. */
+[id^="edit-"] > :is(.section, .article) {
+  margin-block: 2.5rem;
+}
+
+.section__margin {
+  grid-column: 1 / span 4;
+
+  h2 {
+    font-size: var(--text-2xl);
+
+    /* The margin of a small tablet is so narrow that even "Enchantments" would be torn apart. */
+    @media (width >= 48rem) {
+      font-size: min(var(--text-2xl), 3.2vw);
+    }
+  }
+
+  p {
+    max-width: 22rem;
+    margin-top: 0.75rem;
+    color: var(--muted);
+  }
+}
+
+.section__content {
+  grid-column: 5 / -1;
+  min-width: 0;
+}
+
+.section__wide {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.section__follow {
+  position: sticky;
+  top: 6.25rem;
+}
+
+@media (width < 48rem) {
+  .section__margin,
+  .section__content {
+    grid-column: 1 / -1;
+  }
+
+  .section__margin p {
+    max-width: none;
+  }
+
+  .section__follow {
+    position: static;
+  }
+}

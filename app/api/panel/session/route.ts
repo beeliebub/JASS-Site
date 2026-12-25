@@ -1,10 +1,18 @@
-import { auth } from "@/auth";
+import { getToken } from "next-auth/jwt";
 import { apiError, apiSuccess, internalError, unauthorized } from "@/lib/api-response";
-import { isAdminRole } from "@/lib/auth-guard";
 import { isLoopbackHost, noStore } from "@/lib/panel-gate";
 import { prisma } from "@/lib/prisma";
+import { isAdminRole, panelRole } from "@/lib/roles";
+import { passwordStamp } from "@/lib/session-user";
 
 export const dynamic = "force-dynamic";
+
+/** The session cookie's content, without looking anything up. Its name depends
+ * on whether the site is served over HTTPS. */
+async function sessionToken(req: Request) {
+  const secret = process.env.AUTH_SECRET;
+  return (await getToken({ req, secret, secureCookie: true })) ?? (await getToken({ req, secret, secureCookie: false }));
+}
 
 export async function GET(request: Request) {
   if (!isLoopbackHost(request)) {
@@ -12,24 +20,26 @@ export async function GET(request: Request) {
   }
 
   try {
-    const session = await auth();
-    const id = session?.user?.id;
-    if (!id) return noStore(unauthorized());
+    // Not auth(): an error in there comes out as "not signed in", and the
+    // panel sends people to the sign-in page for that. Here the cookie only
+    // says who it is, and the one lookup below decides.
+    const token = await sessionToken(request);
+    if (!token?.id) return noStore(unauthorized());
 
-    // auth() can retain a token after its refresh lookup fails; this independent live read keeps the panel gate fail-closed.
-    const user = await prisma.user.findUnique({
-      where: { id },
-      select: { id: true, email: true, name: true, role: true },
+    const row = await prisma.user.findUnique({
+      where: { id: token.id },
+      select: { id: true, email: true, name: true, role: true, passwordHash: true },
     });
-    if (!user) return noStore(unauthorized());
+    if (!row || passwordStamp(row.passwordHash) !== token.passwordStamp) return noStore(unauthorized());
+    const { passwordHash: _passwordHash, ...user } = row;
     if (!isAdminRole(user.role)) {
       return noStore(apiError(403, "forbidden", "This account cannot access the server panel."));
     }
 
-    // Keep role in the identity response so the daemon can distinguish OWNERs who manage panel capability grants.
-    return noStore(apiSuccess({ user }));
+    // Keep role in the identity response so the daemon can distinguish owners, who manage panel capability grants.
+    return noStore(apiSuccess({ user: { ...user, role: panelRole(user.role) } }));
   } catch (error) {
-    return noStore(internalError(error));
+    return noStore(internalError(error, "checking a session for the panel"));
   }
 }
 

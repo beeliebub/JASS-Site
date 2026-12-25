@@ -30,6 +30,6 @@ export async function GET(request: Request) {
 
     return noStore(apiSuccess({ accounts: await listPanelAccounts() }));
   } catch (error) {
-    return noStore(internalError(error));
+    return noStore(internalError(error, "listing the accounts for the panel"));
   }
 }

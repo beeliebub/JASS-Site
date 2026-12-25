@@ -1,50 +1,36 @@
-import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
-import { getSessionUser, requireAdmin, requireEditingEnabled } from "@/lib/auth-guard";
-import { apiSuccess, badRequest, editingDisabled, internalError, notFound, unauthorized, validationError } from "@/lib/api-response";
+import { editingDisabled, notFound, unauthorized } from "@/lib/api-response";
+import { contentBlockSnapshot, recordAuditLog } from "@/lib/audit-log";
+import { requireAdmin, requireEditingEnabled } from "@/lib/auth-guard";
+import { changeResponse } from "@/lib/change-response";
+import { CONTENT_KEYS } from "@/lib/content-keys";
+import { readBody } from "@/lib/request-body";
+import { requireSeen, withSeen } from "@/lib/revision";
 import { contentBlockValueSchema } from "@/lib/validation/content";
-
-export async function GET(_req: Request, { params }: { params: Promise<{ key: string }> }) {
-  const { key } = await params;
-
-  try {
-    const block = await prisma.contentBlock.findUnique({ where: { key } });
-    if (!block) return notFound("Content block");
-    return apiSuccess(block);
-  } catch (error) {
-    return internalError(error);
-  }
-}
 
 export async function PUT(req: Request, { params }: { params: Promise<{ key: string }> }) {
   if (!(await requireAdmin())) return unauthorized();
   if (!(await requireEditingEnabled())) return editingDisabled();
 
   const { key } = await params;
+  // A text nothing on the site reads would be stored forever without ever showing up.
+  if (!(Object.values(CONTENT_KEYS) as string[]).includes(key)) return notFound("Content block");
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return badRequest("Request body must be valid JSON.");
-  }
+  const body = await readBody(req, withSeen(contentBlockValueSchema));
+  if (body instanceof Response) return body;
 
-  const parsed = contentBlockValueSchema.safeParse(body);
-  if (!parsed.success) return validationError(parsed.error);
-
-  const user = await getSessionUser();
-
-  try {
-    const block = await prisma.contentBlock.upsert({
-      where: { key },
-      create: { key, value: parsed.data.value, updatedBy: user?.email },
-      update: { value: parsed.data.value, updatedBy: user?.email },
+  return changeResponse("Content block", async (tx, { actorEmail }) => {
+    const fields = { value: body.value, updatedBy: actorEmail };
+    const existing = await tx.contentBlock.findUnique({ where: { key } });
+    if (existing) requireSeen({ stored: existing, next: { value: body.value }, was: body.was });
+    const saved = await tx.contentBlock.upsert({ where: { key }, create: { key, ...fields }, update: fields });
+    await recordAuditLog(tx, {
+      entityType: "ContentBlock",
+      entityId: key,
+      action: existing ? "update" : "create",
+      before: existing && contentBlockSnapshot(existing),
+      after: contentBlockSnapshot(saved),
+      actorEmail,
     });
-    // ContentBlock rows currently only back the home hero — revalidate it so
-    // visitors see the change on their next load.
-    revalidatePath("/");
-    return apiSuccess(block);
-  } catch (error) {
-    return internalError(error);
-  }
+    return { key, value: saved.value };
+  });
 }

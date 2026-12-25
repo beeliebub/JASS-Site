@@ -1,0 +1,453 @@
+/* Pages under /admin. The same type and forms as everywhere, but no covers and no drawings: here people work. */
+.admin {
+  /* As far as the margin of a public page (sections.css), so that everything begins in the same column there and here. */
+  --margin: calc((100% - 2 * var(--col)) / 3);
+  display: flex;
+  flex-direction: column;
+  gap: 3rem;
+  padding-block: clamp(2rem, 4vw, 3.5rem) 5rem;
+}
+
+.admin__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1.25rem 2rem;
+
+  @media (width >= 48rem) {
+    flex-wrap: nowrap;
+
+    > .btn {
+      flex: none;
+    }
+  }
+
+  p {
+    max-width: 44rem;
+    margin-top: 0.75rem;
+    color: var(--muted);
+  }
+}
+
+.admin__section {
+  display: grid;
+  grid-template-columns: var(--margin) minmax(0, 1fr);
+  gap: 1.5rem var(--col);
+  padding-top: 1.25rem;
+  border-top: var(--pen) solid var(--line);
+
+  @media (width < 64rem) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Right below the cover of a page or a bar, which are a line already. */
+.admin > .admin__section:first-child,
+.admin > :first-child > .admin__section {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.admin__section--wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.admin__about {
+  /* Stays in view beside a long list, as the headings on the public pages do. */
+  @media (width >= 64rem) {
+    .admin__section:not(.admin__section--wide) > & {
+      position: sticky;
+      top: 6.25rem;
+      align-self: start;
+    }
+  }
+
+  h2 {
+    font-size: var(--text-xl);
+  }
+
+  p {
+    max-width: 36rem;
+    margin-top: 0.5rem;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+  }
+}
+
+.items {
+  --inset: 0rem;
+  container-type: inline-size;
+  border-block: var(--pen-thin) solid var(--joint);
+
+  /* What stands below an entry is moved in (components/admin/items-below.tsx). */
+  & & {
+    --inset: 1.625rem;
+  }
+
+  & & & {
+    --inset: 3.25rem;
+  }
+
+  /* The line above the section is already there. */
+  .admin__section:not(.admin__section--wide) & {
+    margin-top: -0.875rem;
+    border-block: 0;
+  }
+}
+
+.item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  padding-block: 0.875rem;
+
+  & + & {
+    border-top: var(--pen-thin) solid var(--joint);
+  }
+
+  @media (width < 48rem) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* In a list as wide as the page a name and its buttons are too far apart to be read as one line. What there is to know about it stands between them. */
+  @container (width >= 55rem) {
+    grid-template-columns: calc((100% + var(--inset) - 2 * var(--col)) / 3 - var(--inset)) minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: var(--col);
+    padding-block: 0.5rem;
+
+    /* A picture has no line of text to stand on. */
+    &:has([data-theme], .switch) {
+      align-items: center;
+    }
+  }
+}
+
+.items--compact > .item {
+  @media (width < 48rem) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 1rem;
+  }
+}
+
+.items--paired {
+  @media (width >= 64rem) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--col);
+
+    > .item {
+      align-items: start;
+
+      &:nth-child(2) {
+        border-top: 0;
+      }
+    }
+  }
+}
+
+.item__about {
+  @container (width >= 55rem) {
+    display: contents;
+  }
+}
+
+.item__title {
+  font-size: 1.125rem;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+
+  /* A line of text is too low for a finger. This makes it 44 pixels and moves nothing. */
+  @media (pointer: coarse) {
+    a {
+      padding-block: 0.625rem;
+    }
+  }
+}
+
+.item__details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 1.25rem;
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+
+  /* Links below each other need room for a finger. */
+  @media (pointer: coarse) {
+    row-gap: 0.375rem;
+  }
+
+  @container (width >= 55rem) {
+    margin-top: 0;
+  }
+}
+
+.item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+
+  @container (width >= 55rem) {
+    grid-area: 1 / 3;
+  }
+}
+
+.item__more {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+/* At the end of a list there is nowhere to move to, and on a locked site every row has buttons that are off. Filled in, they would be the first thing to be seen in a list. */
+.btn--quiet.btn--small:is(:disabled, [aria-disabled="true"]) {
+  background: none;
+  box-shadow: inset 0 0 0 var(--pen-thin) var(--joint);
+}
+
+/* The one that empties a search field. Browsers paint it blue, a color that means something else here. */
+input[type="search"]::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}
+
+/* A thick bar at the side, in the color of what it is about. */
+.notice {
+  padding: 1rem 1.25rem;
+  border: var(--pen) solid var(--line);
+  border-left: 0.4375rem solid var(--tone);
+  background: var(--surface);
+
+  > * + * {
+    margin-top: 0.75rem;
+  }
+}
+
+/* A text that can be changed where it stands. The outline has the color of the text, so it shows on every field. */
+.editable {
+  position: relative;
+  max-width: 100%;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  cursor: text;
+  outline: 1px dashed currentColor;
+  outline-offset: 4px;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: auto;
+  }
+
+  /* A text of one letter is too small for a finger. */
+  @media (pointer: coarse) {
+    min-width: 2.75rem;
+    min-height: 1.75rem;
+  }
+
+  &:hover {
+    outline-width: 2px;
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--focus, var(--foreground));
+  }
+}
+
+/* Only the outlined box can be pressed. The letters of a large title reach far beyond it, over the texts above and below. */
+.editable,
+:has(> .editable) {
+  pointer-events: none;
+}
+
+/* The same text as a field: same place, same size, so its neighbors stay where they are. */
+.editable-field {
+  display: block;
+  width: calc(100% + 1rem);
+  min-width: 0;
+  margin: -0.25rem -0.5rem;
+  padding: 0.25rem 0.5rem;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  outline: 2px solid var(--line);
+
+  /* Smaller letters than these, and a phone zooms into the page as soon as the field opens. */
+  @media (pointer: coarse) {
+    font-size: max(1rem, 1em);
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--foreground);
+    outline-offset: 0;
+  }
+}
+
+.editable-field--failed {
+  outline-color: var(--danger);
+}
+
+.editable-place {
+  position: relative;
+  display: block;
+}
+
+/* What can be done with an open field. It lies over whatever stands below, so that nothing moves when a field opens. */
+.editable-actions {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 0.5rem);
+  left: -0.5rem;
+  display: flex;
+  color: var(--foreground);
+  font: 400 var(--text-sm) / 1.45 var(--font-sans);
+  letter-spacing: normal;
+
+  /* Whatever buttons look like where the text stands. */
+  .btn {
+    width: auto;
+    min-height: 2.25rem;
+
+    @media (pointer: coarse) {
+      min-height: 2.75rem;
+    }
+  }
+
+  .btn--quiet:not(:hover) {
+    background: var(--background);
+  }
+}
+
+/* On a sign, too, they lie over what comes after it. */
+.board:has(.editable-actions) {
+  z-index: 1;
+}
+
+/* A table is filled in like a spreadsheet, from cell to cell. Its frame would have to scroll for these. */
+.table-frame .editable-actions:not(.editable-actions--question) {
+  display: none;
+}
+
+/* This one waits for an answer, so it takes room of its own. */
+.editable-actions--question {
+  position: static;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  background: var(--background);
+
+  [role="alert"] {
+    flex-basis: 100%;
+  }
+}
+
+/*
+ * The buttons that end something long: a window, or an article that is being written. They stay in sight while the
+ * rest scrolls. On a very low screen they would leave no room for it.
+ */
+.dialog__actions,
+.save-row {
+  background: var(--background);
+  border-top: var(--pen-thin) solid var(--joint);
+
+  @media (height >= 26rem) {
+    position: sticky;
+    bottom: 0;
+  }
+}
+
+.save-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-block: 0.75rem;
+}
+
+.dialog__actions {
+  --edge: clamp(1.25rem, 4vw, 2rem);
+  margin: 0 calc(-1 * var(--edge)) calc(-1 * var(--edge));
+  padding: 1rem var(--edge);
+
+  /* Why it didn't work stands with the button that was pressed: the end of a long form may be out of sight. */
+  [role="alert"] {
+    flex-basis: 100%;
+  }
+}
+
+/* What has the focus, and the line that is being typed, must not hide behind them. */
+.dialog:has(.dialog__actions) {
+  scroll-padding-block: 4.5rem 6rem;
+}
+
+:root:has(.save-row) {
+  scroll-padding-bottom: 6rem;
+}
+
+/* The site's own drawings to choose from. */
+.plate-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 40%), 1fr));
+  gap: 0.75rem;
+
+  button {
+    appearance: none;
+    display: grid;
+    grid-template-rows: auto auto 1fr;
+    width: 100%;
+    height: 100%;
+    padding: 0.75rem;
+    border: var(--pen-thin) solid var(--border-strong);
+    background: none;
+    text-align: left;
+    line-height: 1.3;
+    cursor: pointer;
+  }
+
+  button:hover {
+    border-color: var(--foreground);
+  }
+
+  button[aria-pressed="true"] {
+    border-color: var(--foreground);
+    box-shadow: inset 0 0 0 var(--pen) var(--foreground);
+  }
+
+  strong {
+    margin-top: 0.75rem;
+    font-weight: 650;
+  }
+
+  small {
+    color: var(--muted);
+    font-size: var(--text-sm);
+  }
+}
+
+/* High drawings get smaller, not the texts below them lower. */
+.plate-choices__picture {
+  position: relative;
+  aspect-ratio: 1;
+
+  .plate-frame {
+    position: absolute;
+    inset: 0;
+  }
+
+  .plate {
+    height: 100%;
+  }
+}

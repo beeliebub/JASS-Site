@@ -28,18 +28,18 @@ Zod v4 validation at every request boundary, and an admin-editable block-based p
 
 Read the closest analogous existing surface before designing anything new:
 
-- A new API resource → read `app/api/pages/route.ts` and `app/api/pages/[id]/route.ts` end to end.
-  They show the canonical guard → parse → transaction + audit → revalidate → envelope shape, including
-  how a domain-specific conflict (a reserved slug that already has a row) is turned into the accurate
-  status code instead of a generic validation error.
-- A new block type → read `lib/validation/pages.ts` and `components/blocks/registry.tsx` together,
-  plus one simple existing block (`callout`, `table`) and one that needs reference data (`postList`).
-- A new admin screen → read `components/admin/pages-admin.tsx` or `tags-admin.tsx` and the
-  `app/admin/<area>/page.tsx` server wrapper that renders it.
+- A new API resource → read `app/api/tags/[id]/route.ts` for the canonical guard → editing lock →
+  `readBody` → `changeResponse` shape, `app/api/pages/[id]/route.ts` for one with conflicts of its own
+  (`refuse()` inside the transaction), and `app/api/rules/[id]/route.ts` for things that have an order.
+- A new block type → read `lib/block-types.ts`, `components/blocks/block-view.tsx` and
+  `components/blocks/block-editors.ts` together, plus view and editor of one simple block (`callout`) and
+  of one with rows of its own (`featureGrid`).
+- A new admin screen → read `components/admin/tags-admin.tsx` and the `app/admin/<area>/page.tsx` server
+  wrapper that renders it; `lib/admin-sections.ts` puts it into the overview and the menu.
 - A new persisted shape on an existing model → read the model's comment block in
   `prisma/schema.prisma`; the rationale for the existing shape is usually written there.
 - A custom page route or redirect → read `app/[...slug]/page.tsx`, `lib/page-redirects.ts`, and
-  `components/admin/pages-admin.tsx`; page slugs are one-to-three-segment paths and redirect-cycle
+  `components/admin/pages/page-settings.tsx`; page slugs are one-to-three-segment paths and redirect-cycle
   checks must happen inside the same transaction as the mutation.
 
 Note how the analog handles: its role gate, the editing lock, its Zod schema location, its audit
@@ -53,8 +53,8 @@ snapshot, its revalidation call, and which side of the server/client boundary ea
 - Choose the simplest design that matches its siblings. Do not introduce a new persistence mechanism,
   a state-management library, an ORM pattern, or an abstraction layer the rest of the codebase does
   not already use. There is no DI framework here, and the test runner (vitest) is used narrowly for
-  direct contract tests of a handful of security-sensitive route handlers, not a project-wide suite; a
-  design that assumes a DI framework or broad test coverage is wrong for this repo.
+  contract tests of security gates and of what keeps data intact, not a project-wide suite; a design that
+  assumes a DI framework or broad test coverage is wrong for this repo.
 - **Decide the server/client split explicitly.** Server components fetch and pass plain serializable
   props (note that `Date` values are serialized to ISO strings before crossing into client
   components). Anything importing Prisma — directly or through `lib/content.ts`,
@@ -84,8 +84,9 @@ Order the implementation by dependency:
 1. `prisma/schema.prisma` change + migration (additive/defaulted wherever possible)
 2. Zod schemas in `lib/validation/**`, including any read-back parse helper
 3. `lib/` data or policy module, if the feature needs a new one
-4. Audit-log entity type, snapshot helper, and undo handler in `lib/audit-log.ts`
-5. Route handler(s) under `app/api/**`, with guards, transaction, audit, and `revalidatePath`
+4. Audit entity type (`lib/audit-entity-types.ts`), snapshot helper (`lib/audit-log.ts`), and how it is
+   put back and removed (`lib/audit-entities.ts`)
+5. Route handler(s) under `app/api/**`: guards, `readBody`, `changeResponse`
 6. Server component / prefetch wiring (`components/pages/page-renderer.tsx` if block-related)
 7. Client components and admin editors
 8. Docs: `README.md`, `CLAUDE.md`, `AGENTS.md`, `docs/DEPLOYMENT.md`, `.env.example`, and the
@@ -93,19 +94,17 @@ Order the implementation by dependency:
 
 ### Adding a block type — the exact checklist
 
-Because a miss here fails at runtime rather than at compile time, name every one of these in the
-blueprint:
+Name every one of these in the blueprint:
 
 | Location | What to add | Compiler-enforced? |
 |---|---|---|
-| `lib/validation/pages.ts` — `BLOCK_TYPES` | the new literal | — |
-| `lib/validation/pages.ts` — `blockTypeLabels` | human label | yes (`Record<BlockType, string>`) |
-| `lib/validation/pages.ts` — `<type>DataSchema` | the Zod shape | — |
-| `lib/validation/pages.ts` — `blockDataSchemas` | the entry | yes (`satisfies Record<BlockType, …>`) |
-| `lib/validation/pages.ts` — `blockCreateSchema` union | a `z.object({ type: z.literal(...) })` member | **no — a miss compiles and fails at runtime** |
-| `components/blocks/registry.tsx` — `blockComponents` | the renderer | yes |
-| `components/blocks/registry.tsx` — `defaultBlockData` | a default that passes its own schema | yes |
-| `components/pages/page-renderer.tsx` | prefetch + `ReferenceData` entry | only if it needs reference data; wiki blocks use published page references |
+| `lib/block-types.ts` — `BLOCK_TYPES`, `BLOCK_TYPE_INFO` | the literal, its name and description in the picker | yes, one from the other |
+| `lib/validation/blocks.ts` — `blockDataSchemas` | the Zod shape | yes (`satisfies Record<BlockType, …>`) |
+| `lib/block-defaults.ts` — `defaultBlockData` | the data of a new block | yes for presence, **no** for fitting its own schema |
+| `components/blocks/views/`, `block-view.tsx` | what visitors see, drawn on the server | yes |
+| `components/blocks/editors/`, `block-editors.ts` | what admins see in edit mode | yes |
+| `components/pages/page-renderer.tsx` | prefetch + `ReferenceData` entry | only if it needs rows from other tables |
+| `lib/validation/wiki.ts`, `lib/wiki-entrance/guide.ts` | whether an assistant may write it, and how it is explained | **no**, it stays closed until it is listed |
 
 `defaultBlockData` must satisfy the type's own schema — `code`'s default is a non-empty comment
 string precisely because `codeDataSchema` requires `min(1)` and an empty default would fail

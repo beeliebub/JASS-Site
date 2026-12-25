@@ -1,20 +1,17 @@
 import type { Prisma } from "@/app/generated/prisma/client";
+import { siteUrl } from "@/lib/site-url";
 
 type RedirectClient = Pick<Prisma.TransactionClient, "page">;
 
-export class RedirectCycleError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "RedirectCycleError";
-  }
-}
+const siteOf = ({ host }: URL) => host.replace(/^www\./, "");
 
+/** The page of this site that an address leads to, or null for one that leads elsewhere. */
 function redirectTargetSlug(value: string): string | null {
-  if (!value.startsWith("/") || value.startsWith("//")) return null;
-
   try {
-    const pathname = new URL(value, "https://redirect.invalid").pathname;
-    const withoutSlashes = pathname.replace(/^\/+|\/+$/g, "");
+    const target = new URL(value, siteUrl());
+    // People also paste the whole address of one of their own pages, as their browser shows it.
+    if (siteOf(target) !== siteOf(new URL(siteUrl()))) return null;
+    const withoutSlashes = target.pathname.replace(/^\/+|\/+$/g, "");
     if (!withoutSlashes) return "home";
     return decodeURIComponent(withoutSlashes);
   } catch {
@@ -23,9 +20,9 @@ function redirectTargetSlug(value: string): string | null {
 }
 
 /**
- * Follows root-relative page redirects through the transaction client and
- * reports a cycle or an overlong redirect chain. Absolute URLs do not point
- * back into this page table, so they need no cycle lookup.
+ * Follows the redirects between pages through the transaction client and
+ * reports a cycle or an overlong redirect chain. The addresses of other sites
+ * do not point back into this page table, so they need no cycle lookup.
  */
 export async function findRedirectCycle(
   client: RedirectClient,
@@ -48,7 +45,7 @@ export async function findRedirectCycle(
     // necessarily present in the transaction's pre-write lookup state.
     if (pageSlug && targetSlug === pageSlug) {
       const path = [...visited.values(), targetSlug].join(" → ");
-      return `Redirect cycle detected (${path}).`;
+      return `This would send visitors in a circle (${path}).`;
     }
 
     const target = await client.page.findUnique({
@@ -59,7 +56,7 @@ export async function findRedirectCycle(
 
     if (visited.has(target.id)) {
       const path = [...visited.values(), target.slug].join(" → ");
-      return `Redirect cycle detected (${path}).`;
+      return `This would send visitors in a circle (${path}).`;
     }
 
     visited.set(target.id, target.slug);
@@ -67,5 +64,5 @@ export async function findRedirectCycle(
     nextUrl = target.redirectUrl;
   }
 
-  return "Redirect chain exceeds the 10-page limit.";
+  return "This would send visitors on from address to address, more than ten times.";
 }

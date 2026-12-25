@@ -51,13 +51,9 @@ async function createUser(role: "OWNER" | "ADMIN") {
 }
 
 /**
- * role is a plain TEXT column with no CHECK constraint (see
- * prisma/migrations/20260708235607_content_and_auth/migration.sql), but the
- * Role enum in schema.prisma only has OWNER and ADMIN -- nothing in the app
- * can produce a third value through Prisma's own types, and (as the tests
- * below confirm) the generated client itself refuses to read a row back
- * once its stored value falls outside that enum. This writes one directly,
- * bypassing the client, to exercise that boundary.
+ * The column is plain text without a list of allowed values, but Prisma
+ * neither writes nor reads a role that is not in the enum `Role` of
+ * schema.prisma. This writes one past it.
  */
 async function setRawRole(userId: string, role: string) {
   await prisma.$executeRaw`UPDATE "User" SET "role" = ${role} WHERE "id" = ${userId}`;
@@ -97,12 +93,9 @@ describe("POST /api/panel/identity", () => {
   });
 
   it("fails closed (5xx) rather than guessing 'ineligible' for a role outside the known enum", async () => {
-    // This schema has no third role an admin UI or API can ever assign, so
-    // there is no reachable "valid but non-eligible role" state to return
-    // user: null for -- a role value outside OWNER/ADMIN can only mean the
-    // stored data itself is corrupt, which belongs in the error path (see
-    // the "database failure" suite below), never silently treated as a
-    // normal ineligible user.
+    // Every role there is may use the panel, so an unknown one can only mean
+    // that the stored data is damaged. That is an error, like a database that
+    // can't be read, and not the answer "this person may not".
     const user = await createUser("ADMIN");
     await setRawRole(user.id, "EDITOR");
 

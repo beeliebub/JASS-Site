@@ -1,55 +1,52 @@
-import { getServerStatusFor } from "@/lib/mc-status";
-import { apiSuccess, badRequest, internalError, rateLimited, validationError } from "@/lib/api-response";
+import { apiSuccess, internalError, rateLimited } from "@/lib/api-response";
+import { getServerStatus, UNKNOWN_STATUS } from "@/lib/mc-status";
+import { prisma } from "@/lib/prisma";
+import { createRateLimiter } from "@/lib/rate-limit";
+import { readBody } from "@/lib/request-body";
 import { getClientIp } from "@/lib/request-ip";
-import { checkIpRateLimit } from "@/lib/rate-limit";
-import { resolvePublicServerTarget } from "@/lib/server-status-target";
-import { serverStatusRequestSchema } from "@/lib/validation/server-status";
+import { builtInBlockData } from "@/lib/block-data";
+import { parseHeaderContent } from "@/lib/validation/pages";
+import { serverStatusRequestSchema, type ServerTarget } from "@/lib/validation/server-status";
 
-// Public route -- visitors need live status for the Server Status block,
-// same "visitors need this too" reasoning as GET /api/status. No auth guard.
+export const dynamic = "force-dynamic";
 
-// Capped at 5 -- matches serverStatusDataSchema's `servers` array cap
-// (lib/validation/pages.ts) and prevents a caller from asking this route to
-// fan out an unbounded number of pings per request.
+// An open page asks every 45 seconds, and a whole household can share one
+// address. What protects the servers is the cache in lib/mc-status.ts.
+const requests = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 300 });
+
+const nameOf = ({ host, port }: ServerTarget) => `${host.trim().toLowerCase()}:${port}`;
+
+/** The servers that stand on a page of this site or in its header. Nobody can make it contact any other. */
+async function listedServers(): Promise<Set<string>> {
+  const [blocks, pages] = await Promise.all([
+    prisma.block.findMany({ where: { type: "serverStatus" }, select: { data: true } }),
+    prisma.page.findMany({ where: { headerContent: { not: null } }, select: { headerContent: true } }),
+  ]);
+  const inHeaders = pages.map(({ headerContent }) => parseHeaderContent(headerContent)).filter((content) => content?.kind === "status");
+  const servers = [...blocks.flatMap(({ data }) => builtInBlockData("serverStatus", data).servers), ...inHeaders];
+  return new Set(servers.flatMap(({ host, port }) => (host && port ? [nameOf({ host, port })] : [])));
+}
 
 /**
- * Accepts `{ servers: {host, port}[] }` and returns live Minecraft-Java
- * status for each, in the same order, via the shared keyed cache in
- * lib/mc-status.ts. Used by the Server Status block
- * (components/blocks/server-status-block.tsx) to ping its non-"manual"
- * entries client-side without exposing per-target status routes.
+ * Public: the live status of the servers in a Server Status block, in the
+ * sequence they were asked for. One that can't be checked is "unknown" and
+ * doesn't keep the others from being answered.
  */
 export async function POST(req: Request) {
-  if (!checkIpRateLimit(`server-status:${getClientIp(req)}`)) return rateLimited();
+  if (!requests.take(getClientIp(req)).allowed) return rateLimited();
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return badRequest("Request body must be valid JSON.");
-  }
-
-  const parsed = serverStatusRequestSchema.safeParse(body);
-  if (!parsed.success) return validationError(parsed.error);
+  const body = await readBody(req, serverStatusRequestSchema);
+  if (body instanceof Response) return body;
 
   try {
-    const resolvedTargets = await Promise.all(
-      parsed.data.servers.map((target) => resolvePublicServerTarget(target.host, target.port)),
+    const listed = await listedServers();
+    return apiSuccess(
+      await Promise.all(
+        // In one spelling for everybody, or each spelling would be a ping of its own.
+        body.servers.map((server) => (listed.has(nameOf(server)) ? getServerStatus({ ...server, host: server.host.toLowerCase() }, { publicOnly: true }) : UNKNOWN_STATUS)),
+      ),
     );
-    const publicTargets = resolvedTargets.filter(
-      (target): target is NonNullable<typeof target> => target !== null,
-    );
-    if (publicTargets.length !== resolvedTargets.length) {
-      return badRequest("The requested server target is not available.");
-    }
-
-    const statuses = await Promise.all(
-      publicTargets.map((target) => getServerStatusFor(target, { enableSRV: false })),
-    );
-    return apiSuccess(statuses);
   } catch (error) {
-    // getServerStatusFor never throws (ping failures resolve to "offline"),
-    // this is defense-in-depth only.
-    return internalError(error);
+    return internalError(error, "asking a server for its status");
   }
 }

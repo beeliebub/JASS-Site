@@ -2,379 +2,135 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import { Container } from "@/components/container";
-import { siteConfig } from "@/lib/site-config";
-import { EditModeToggle } from "@/components/admin/edit-mode-toggle";
-import { LiveStatusBadge } from "@/components/home/live-status-badge";
-import { navItemHref } from "@/lib/routes";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { PanelAwareLink } from "@/components/panel-aware-link";
-import type { HeaderContent } from "@/lib/validation/pages";
 
-type NavPage = { slug: string } | null;
-type NavChild = { id: string; label: string; href: string | null; page: NavPage };
-type NavTop = NavChild & { children: NavChild[] };
+type Entry = { id: string; label: string; href: string | null };
+export type MenuEntry = Entry & { children: Entry[] };
 
-function ChevronIcon({ open }: { open: boolean }) {
-  return (
-    <svg
-      width="10"
-      height="10"
-      viewBox="0 0 10 10"
-      fill="none"
-      aria-hidden
-      className={`shrink-0 transition duration-150 ${open ? "-rotate-180" : "rotate-0"}`}
-    >
-      <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+/** Whether the visitor is on this page, or on one below it. */
+function standsAt(pathname: string, href: string | null): "page" | "true" | undefined {
+  if (!href) return undefined;
+  if (pathname === href) return "page";
+  return href !== "/" && pathname.startsWith(`${href}/`) ? "true" : undefined;
 }
 
-export function SiteHeader({
-  isAdmin = false,
-  navItems,
-  headerContent,
-}: {
-  isAdmin?: boolean;
-  navItems: NavTop[];
-  headerContent?: HeaderContent | null;
-}) {
+/** The whole menu on small screens; otherwise the id of the entry whose menu is open. */
+const EVERYTHING = "everything";
+
+/**
+ * The header. On wide screens an entry with a menu opens by pointing at it or
+ * with the button beside it; its own link stays a link. On small screens one
+ * button opens everything. Escape closes both, also a menu that only opened
+ * because the mouse is there.
+ */
+export function SiteHeader({ name, entries, slot, tools }: { name: string; entries: MenuEntry[]; slot?: ReactNode; tools?: ReactNode }) {
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
-  const [openDropdown, setOpenDropdown] = useState<string | null>(null);
-  const [mobileExpanded, setMobileExpanded] = useState<string | null>(null);
-  const closeTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bar = useRef<HTMLElement>(null);
+  const sheetId = useId();
+  const [open, setOpen] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState(false);
 
-  const clearCloseTimeout = () => {
-    if (closeTimeout.current) {
-      clearTimeout(closeTimeout.current);
-      closeTimeout.current = null;
-    }
-  };
-  const openDropdownNow = (id: string) => {
-    clearCloseTimeout();
-    setOpenDropdown(id);
-  };
-  // Grace period so the menu doesn't vanish the instant the cursor dips
-  // outside its box (e.g. moving diagonally toward an item) -- cancelled
-  // if the cursor re-enters the trigger or panel within the delay.
-  const scheduleCloseDropdown = (id: string) => {
-    clearCloseTimeout();
-    closeTimeout.current = setTimeout(() => {
-      setOpenDropdown((cur) => (cur === id ? null : cur));
-    }, 300);
-  };
-  useEffect(() => clearCloseTimeout, []);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setDismissed(true);
+      const button = bar.current?.querySelector<HTMLElement>('[aria-expanded="true"]');
+      if (!button) return;
+      setOpen(null);
+      button.focus();
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!bar.current?.contains(event.target as Node)) setOpen(null);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, []);
 
-  const linkClass = (active: boolean) =>
-    `rounded-md px-3 py-2 text-sm font-medium transition-colors ${active ? "text-foreground" : "text-muted hover:text-foreground"}`;
+  const toggle = (id: string) => setOpen((current) => (current === id ? null : id));
+  const link = ({ id, label, href }: Entry) => (
+    <PanelAwareLink key={id} href={href ?? "#"} aria-current={standsAt(pathname, href)}>
+      {label}
+    </PanelAwareLink>
+  );
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur">
-      <Container className="flex h-16 items-center justify-between">
-        <Link
-          href="/"
-          className="flex items-center gap-2 text-lg font-semibold tracking-tight text-foreground"
-          onClick={() => setOpen(false)}
-        >
-          <span aria-hidden className="h-2.5 w-2.5 rounded-sm bg-primary" />
-          {siteConfig.name}
+    <header
+      ref={bar}
+      className="bar"
+      onClick={(event) => {
+        if ((event.target as Element).closest("a")) setOpen(null);
+      }}
+      onBlur={({ currentTarget, relatedTarget }) => {
+        // An open menu belongs to its entry, the one of small screens to the whole header.
+        const opened = currentTarget.querySelector('[aria-expanded="true"]')?.closest("li, header");
+        if (relatedTarget && !opened?.contains(relatedTarget)) setOpen(null);
+      }}
+    >
+      <div className="wrap bar__row">
+        <Link href="/" prefetch={false} className="bar__logo" aria-label={`${name}, front page`}>
+          <span className="board">{name}</span>
         </Link>
+        {slot && <div className="bar__slot">{slot}</div>}
 
-        {headerContent?.kind === "status" && (
-          <div className="hidden min-w-0 flex-1 justify-center px-4 sm:flex">
-            <LiveStatusBadge
-              label={headerContent.label}
-              host={headerContent.host}
-              port={headerContent.port}
-              useGlobalStatus={headerContent.useGlobalStatus}
-              protocol={headerContent.protocol}
-              manualOnline={headerContent.manualOnline}
-              manualPlayers={headerContent.manualPlayers}
-              manualMaxPlayers={headerContent.manualMaxPlayers}
-            />
-          </div>
-        )}
-        {headerContent?.kind === "text" && (
-          <div className="hidden min-w-0 flex-1 justify-center px-4 sm:flex">
-            <span className="truncate text-sm font-medium text-muted">{headerContent.text}</span>
-          </div>
-        )}
-
-        {/* Desktop nav: dropdowns open on hover or focus (aria-haspopup/
-            aria-expanded), not a strict ARIA `role="menu"` widget -- simpler
-            to get right and equally accessible for a marketing nav. One
-            level of nesting only, enforced server-side. */}
-        <nav aria-label="Main" className="hidden items-center gap-1 sm:flex">
-          {navItems.map((item) => {
-            const hasChildren = item.children.length > 0;
-            const href = navItemHref(item);
-            const active = pathname === href;
-
-            if (!hasChildren) {
-              return (
-                <PanelAwareLink key={item.id} href={href} aria-current={active ? "page" : undefined} className={linkClass(active)}>
-                  {item.label}
-                </PanelAwareLink>
+        <nav className="nav" aria-label="Main" data-dismissed={dismissed || undefined} onPointerEnter={() => setDismissed(false)}>
+          <ul>
+            {entries.map((entry) => {
+              if (entry.children.length === 0) return <li key={entry.id}>{link(entry)}</li>;
+              const button = (
+                <button type="button" className={entry.href ? "nav__more" : "nav__label"} aria-expanded={open === entry.id} aria-label={entry.href ? `More below ${entry.label}` : undefined} onClick={() => toggle(entry.id)}>
+                  {!entry.href && entry.label}
+                  <svg viewBox="0 0 14 8" aria-hidden>
+                    <path d="M0 0h14v2h-2v2h-2v2H8v2H6V6H4V4H2V2H0z" fill="currentColor" />
+                  </svg>
+                </button>
               );
-            }
-
-            const expanded = openDropdown === item.id;
-            const hasOwnPage = href !== "#";
-            const toggleDropdown = () => {
-              clearCloseTimeout();
-              setOpenDropdown((cur) => (cur === item.id ? null : item.id));
-            };
-            return (
-              <div
-                key={item.id}
-                className="relative"
-                onMouseEnter={() => openDropdownNow(item.id)}
-                onMouseLeave={() => scheduleCloseDropdown(item.id)}
-              >
-                {hasOwnPage ? (
-                  <span className={`flex items-center gap-1 ${linkClass(active)}`}>
-                    <PanelAwareLink
-                      href={href}
-                      aria-haspopup="true"
-                      aria-expanded={expanded}
-                      aria-current={active ? "page" : undefined}
-                      onFocus={() => openDropdownNow(item.id)}
-                    >
-                      {item.label}
-                    </PanelAwareLink>
-                    <button
-                      type="button"
-                      aria-label={`${expanded ? "Close" : "Open"} ${item.label} menu`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleDropdown();
-                      }}
-                      className="flex items-center"
-                    >
-                      <ChevronIcon open={expanded} />
-                    </button>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    aria-haspopup="true"
-                    aria-expanded={expanded}
-                    onClick={toggleDropdown}
-                    onFocus={() => openDropdownNow(item.id)}
-                    className={`flex items-center gap-1 ${linkClass(active)}`}
-                  >
-                    {item.label}
-                    <ChevronIcon open={expanded} />
-                  </button>
-                )}
-                {expanded && (
-                  // pt-1 (not mt-1) keeps this hoverable box flush against the
-                  // trigger button -- a margin gap here is dead space the cursor
-                  // has to cross, which used to fire mouseleave before it ever
-                  // reached the menu.
-                  <div className="absolute left-0 top-full z-10 pt-1">
-                    <div
-                      role="menu"
-                      aria-label={item.label}
-                      onFocus={() => openDropdownNow(item.id)}
-                      onBlur={(e) => {
-                        if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpenDropdown(null);
-                      }}
-                      className="nav-drop-enter min-w-40 rounded-md border border-border bg-surface py-1 shadow-lg shadow-black/20"
-                    >
-                      {item.children.map((child) => {
-                        const childHref = navItemHref(child);
-                        const childActive = pathname === childHref;
-                        return (
-                          <PanelAwareLink
-                            key={child.id}
-                            href={childHref}
-                            role="menuitem"
-                            aria-current={childActive ? "page" : undefined}
-                            onClick={() => setOpenDropdown(null)}
-                            className={`block px-3 py-2 text-sm transition-colors ${
-                              childActive ? "text-foreground" : "text-muted hover:bg-surface-2 hover:text-foreground"
-                            }`}
-                          >
-                            {child.label}
-                          </PanelAwareLink>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-          {isAdmin && (
-            <Link href="/account" aria-current={pathname === "/account" ? "page" : undefined} className={linkClass(pathname === "/account")}>
-              Account
-            </Link>
-          )}
-          {isAdmin && (
-            <Link href="/admin" aria-current={pathname === "/admin" ? "page" : undefined} className={linkClass(pathname === "/admin")}>
-              Admin
-            </Link>
-          )}
-          {isAdmin && (
-            <div className="ml-2">
-              <EditModeToggle />
-            </div>
-          )}
-        </nav>
-
-        <div className="flex items-center gap-2 sm:hidden">
-          {isAdmin && <EditModeToggle />}
-          <button
-            type="button"
-            className="flex h-10 w-10 items-center justify-center rounded-md text-foreground transition-colors hover:bg-surface-2 motion-safe:active:scale-90"
-            aria-expanded={open}
-            aria-controls="mobile-nav"
-            aria-label={open ? "Close menu" : "Open menu"}
-            onClick={() => setOpen((v) => !v)}
-          >
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 20 20"
-              fill="none"
-              aria-hidden
-              className={
-                open
-                  ? "transition duration-200 ease-out motion-safe:rotate-90"
-                  : "transition duration-200 ease-out motion-safe:rotate-0"
-              }
-            >
-              {open ? (
-                <path d="M4 4l12 12M16 4L4 16" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-              ) : (
-                <path
-                  d="M2.5 5h15M2.5 10h15M2.5 15h15"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              )}
-            </svg>
-          </button>
-        </div>
-      </Container>
-
-      {open && (
-        <nav id="mobile-nav" aria-label="Mobile" className="nav-drop-enter border-t border-border sm:hidden">
-          <Container className="flex flex-col py-2">
-            {navItems.map((item) => {
-              const hasChildren = item.children.length > 0;
-              const href = navItemHref(item);
-              const active = pathname === href;
-
-              if (!hasChildren) {
-                return (
-                  <PanelAwareLink
-                    key={item.id}
-                    href={href}
-                    aria-current={active ? "page" : undefined}
-                    onClick={() => setOpen(false)}
-                    className={`rounded-md px-3 py-3 text-base font-medium transition-colors ${
-                      active ? "text-foreground" : "text-muted hover:text-foreground"
-                    }`}
-                  >
-                    {item.label}
-                  </PanelAwareLink>
-                );
-              }
-
-              const expanded = mobileExpanded === item.id;
-              const hasOwnPage = href !== "#";
-              const toggleMobileExpanded = () => setMobileExpanded((cur) => (cur === item.id ? null : item.id));
               return (
-                <div key={item.id}>
-                  {hasOwnPage ? (
-                    <div className="flex items-center justify-between rounded-md text-base font-medium text-muted transition-colors hover:text-foreground">
-                      <PanelAwareLink
-                        href={href}
-                        aria-current={active ? "page" : undefined}
-                        onClick={() => setOpen(false)}
-                        className="flex-1 px-3 py-3"
-                      >
-                        {item.label}
-                      </PanelAwareLink>
-                      <button
-                        type="button"
-                        aria-expanded={expanded}
-                        aria-label={`${expanded ? "Close" : "Open"} ${item.label} menu`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleMobileExpanded();
-                        }}
-                        className="px-3 py-3"
-                      >
-                        <ChevronIcon open={expanded} />
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      aria-expanded={expanded}
-                      onClick={toggleMobileExpanded}
-                      className="flex w-full items-center justify-between rounded-md px-3 py-3 text-base font-medium text-muted transition-colors hover:text-foreground"
-                    >
-                      {item.label}
-                      <ChevronIcon open={expanded} />
-                    </button>
-                  )}
-                  {expanded && (
-                    <div className="flex flex-col pl-4">
-                      {item.children.map((child) => {
-                        const childHref = navItemHref(child);
-                        const childActive = pathname === childHref;
-                        return (
-                          <PanelAwareLink
-                            key={child.id}
-                            href={childHref}
-                            aria-current={childActive ? "page" : undefined}
-                            onClick={() => setOpen(false)}
-                            className={`rounded-md px-3 py-2.5 text-sm transition-colors ${
-                              childActive ? "text-foreground" : "text-muted hover:text-foreground"
-                            }`}
-                          >
-                            {child.label}
-                          </PanelAwareLink>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+                <li key={entry.id}>
+                  <span className="nav__row">
+                    {entry.href && link(entry)}
+                    {button}
+                  </span>
+                  <ul className="menu">
+                    {entry.children.map((child) => (
+                      <li key={child.id}>{link(child)}</li>
+                    ))}
+                  </ul>
+                </li>
               );
             })}
-            {isAdmin && (
-              <Link
-                href="/account"
-                aria-current={pathname === "/account" ? "page" : undefined}
-                onClick={() => setOpen(false)}
-                className={`rounded-md px-3 py-3 text-base font-medium transition-colors ${
-                  pathname === "/account" ? "text-foreground" : "text-muted hover:text-foreground"
-                }`}
-              >
-                Account
-              </Link>
-            )}
-            {isAdmin && (
-              <Link
-                href="/admin"
-                aria-current={pathname === "/admin" ? "page" : undefined}
-                onClick={() => setOpen(false)}
-                className={`rounded-md px-3 py-3 text-base font-medium transition-colors ${
-                  pathname === "/admin" ? "text-foreground" : "text-muted hover:text-foreground"
-                }`}
-              >
-                Admin
-              </Link>
-            )}
-          </Container>
+          </ul>
         </nav>
-      )}
+        {tools}
+
+        <button type="button" className="bar__menu" aria-expanded={open === EVERYTHING} aria-controls={sheetId} onClick={() => toggle(EVERYTHING)}>
+          <svg viewBox="0 0 22 16" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden>
+            <path d={open === EVERYTHING ? "M4 1l14 14M18 1L4 15" : "M0 2h22M0 8h22M0 14h22"} />
+          </svg>
+          Menu
+        </button>
+      </div>
+
+      <nav id={sheetId} className="sheet" aria-label="Main" hidden={open !== EVERYTHING}>
+        <ul className="wrap">
+          {entries.map((entry) => (
+            <li key={entry.id}>
+              {entry.href ? link(entry) : <span className="sheet__label">{entry.label}</span>}
+              {entry.children.length > 0 && (
+                <ul className="sheet__more">
+                  {entry.children.map((child) => (
+                    <li key={child.id}>{link(child)}</li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      </nav>
     </header>
   );
 }

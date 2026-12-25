@@ -1,49 +1,29 @@
-/** Shared display-size override mechanism for admin-managed images --
- * originally defined in components/blocks/image-block.tsx, hoisted here once
- * a second consumer (the Link Grid block's per-link thumbnails) needed the
- * same `sizeMode`/`scale`/`width`/`height` fields and `buildImageStyle`
- * function. Mirrors `imageSizeSchema` in lib/validation/pages.ts -- keep the
- * bounds below in sync with that schema's `.min()`/`.max()` calls. */
-
 import type { CSSProperties } from "react";
 
-/** The subset of a block's data shape that `buildImageStyle` reads. Kept
- * narrow (rather than accepting a full `ImageData`-shaped type) so other
- * data shapes with unrelated fields -- e.g. `QuickLink` in
- * components/blocks/link-grid-block.tsx -- can use it without an awkward
- * cast. */
+/** How big a picture block shows its picture. The limits are the ones of its rule in lib/validation/blocks.ts. */
 export type ImageSize = {
   sizeMode?: "scale" | "custom" | null;
   scale?: number | null;
   width?: number | null;
   height?: number | null;
+  /** The real size of the picture, as far as it is known. */
+  naturalWidth?: number;
+  naturalHeight?: number;
 };
 
-// Mirrors imageSizeSchema's bounds in lib/validation/pages.ts -- clamped here
-// too so the UI never sends a value the server would reject.
 export const SCALE_MIN = 10;
 export const SCALE_MAX = 100;
 export const DIMENSION_MIN = 1;
 export const DIMENSION_MAX = 2000;
 
-/** Builds an `<img>`'s inline style from validated numeric fields only --
- * never a passthrough string, so this can't become a CSS-injection surface.
- * `sizeMode === "scale"` renders a responsive percentage of the figure's
- * width; `sizeMode === "custom"` renders an exact pixel box, with either
- * dimension alone falling back to "auto" to preserve aspect ratio. */
-export function buildImageStyle(data: ImageSize): CSSProperties {
-  if (data.sizeMode === "scale" && typeof data.scale === "number" && Number.isFinite(data.scale)) {
-    return { width: `${data.scale}%`, height: "auto" };
-  }
-  if (data.sizeMode === "custom") {
-    const hasWidth = typeof data.width === "number" && Number.isFinite(data.width);
-    const hasHeight = typeof data.height === "number" && Number.isFinite(data.height);
-    const style: CSSProperties = {};
-    if (hasWidth) style.width = `${data.width}px`;
-    if (hasHeight) style.height = `${data.height}px`;
-    if (hasWidth && !hasHeight) style.height = "auto";
-    if (hasHeight && !hasWidth) style.width = "auto";
-    return style;
-  }
-  return {};
+/**
+ * With only one of width and height, the other follows the picture's own shape. With both, the picture is cropped.
+ * Wherever the width is known the height is left open, so that a picture keeps its shape in a column that is narrower.
+ */
+export function buildImageStyle({ sizeMode, scale, width, height, naturalWidth, naturalHeight }: ImageSize): CSSProperties {
+  if (sizeMode === "scale" && scale) return { width: `${scale}%`, height: "auto" };
+  if (sizeMode !== "custom" || !(width || height)) return {};
+  const shown = width ?? (height && naturalWidth && naturalHeight ? Math.round((height * naturalWidth) / naturalHeight) : null);
+  if (!shown) return { width: "auto", height: `${height}px` };
+  return { width: `${shown}px`, height: "auto", aspectRatio: width && height ? `${width} / ${height}` : undefined };
 }

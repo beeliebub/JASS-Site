@@ -102,12 +102,12 @@ decision for an open one]
 - Build: `npm run build` (state whether this change needs it)
 - Manual: [the exact admin/visitor walkthrough that proves this works]. If the change is a
   security-sensitive route handler in the style of `app/api/panel/identity/route.ts`, a vitest
-  contract-test file alongside the route is the established pattern (see `vitest.config.ts`); most
+  contract-test file alongside the route is the established pattern (see `vitest.config.mts`); most
   other changes still rely on the manual walkthrough, since there is no project-wide test suite.
 
 ## Production-Safety Checklist
 - [ ] No dev-database ids/values in the migration; backfills key on slug/type/FK
-- [ ] `prisma/seed.ts` changes are upserts or guarded inserts
+- [ ] `prisma/seed.ts` changes nothing that is already there
 - [ ] New env vars in `.env.example` **and** the `docs/DEPLOYMENT.md` table
 - [ ] Docker/deploy files updated if a dependency, directory, or build step changed
 - [ ] No dev-only artifacts left behind (temp accounts, scratch content, debug logging)
@@ -129,87 +129,88 @@ decision for an open one]
 - [ ] Criterion 2
 ```
 
-## Worked Example: Adding a "Scheduled Publish" Field to Posts
+## Worked Example: Giving Posts an End Date
 
 ```markdown
-# Implementation Plan: Scheduled publishing for posts
+# Implementation Plan: An end date for posts
 
 ## Overview
-Let an admin set a future `publishedAt` on a Post and have it stay hidden from visitors until that
-time passes, without changing how Post List blocks own their posts.
+Let an admin give a post a date after which visitors no longer see it, for events and sales. Posts
+without one stay, as all of them do today.
 
 ## Locked Decisions
-- Hidden means "not returned to visitors"; admins in edit mode still see it, marked as scheduled.
-- No background job — visibility is decided at read time. (Answered: there is no scheduler on this
-  host, and a read-time comparison needs no new infrastructure.)
+- Over means "not returned to visitors"; admins still see the post, marked as over.
+- No background job. Visibility is decided when a page is read, the way a post waits for its date.
+  (Answered: there is no scheduler on this host.)
 
 ## Edge Cases To Handle Unprompted
-- Existing rows: every current Post already has a `publishedAt` in the past, so no backfill is needed
-  and nothing changes for them.
-- `postDisplay` blocks select posts site-wide by tag through a different query than `postList` — both
-  read paths need the same filter, or a scheduled post leaks through one of them.
-- The post-slug directory (`getPostListDirectory`) is an admin surface and should keep listing
-  scheduled posts, unlike the visitor paths.
-- A visitor loading the page one second before the publish time must not see a cached-in-render
-  inconsistency between the list and the post body.
+- Existing rows: every post in the live database gets no end date and stays visible.
+- Entries already in the list of changes have no such field. Undoing one leaves the end date alone.
+- An end before the post's own date is refused with a sentence that says so, also when only one of the
+  two is changed: the check needs the stored row.
+- The address of the post itself answers 404 for visitors once it is over, and the posts before and
+  after it no longer lead there.
 
 ## Data Model Changes
-- No schema change. `Post.publishedAt` already exists and is already a `DateTime`.
-- Nothing to migrate; this is a read-path change only. (Confirm during implementation that no
-  existing query relies on `publishedAt` being in the past.)
+- `Post.visibleUntil DateTime?`, null = always. Additive, nothing to backfill.
 
 ## Implementation Steps
 
-### Phase 1: Read-path filter (2 files)
-1. **Filter visitor reads by publish time** (File: lib/content.ts)
-   - Action: Add `where: { publishedAt: { lte: new Date() } }` to `getPostsByBlockIds` and
-     `getPostsByTagIds`, leaving `getPostListDirectory` unfiltered for the admin directory.
-   - Why: Both visitor read paths must agree; filtering one is the leak.
+### Phase 1: What is stored, and who sees it (6 files)
+1. **Column** (File: prisma/schema.prisma, and its migration)
+   - Action: Add the column, with a comment that says what null means.
    - Dependencies: None
-   - Risk: Medium — two call sites, and missing one is invisible until a scheduled post appears.
-
-2. **Keep admins seeing scheduled posts** (File: components/pages/page-renderer.tsx)
-   - Action: Pass the admin session flag already available to the renderer down to the post fetch so
-     edit mode reads unfiltered.
-   - Why: An admin must be able to see and edit what they scheduled.
+   - Risk: Low
+2. **What a request may say** (File: lib/validation/content.ts)
+   - Action: Add the field to `postCreateSchema`, nullable and optional. `postUpdateSchema` follows.
    - Dependencies: Step 1
-   - Risk: Medium — this is a visibility boundary; the flag must come from the server session, never
-     from a client prop.
+   - Risk: Low
+3. **History and undo** (Files: lib/audit-log.ts, lib/audit-entities.ts, lib/audit-log-summary.ts)
+   - Action: Add it to `postSnapshot`, and treat it like `publishedAt` in `createPost` and in the
+     entry for `Post`. Give it a name for the list of changes.
+   - Why: What a snapshot lacks is gone when a deleted post is brought back.
+   - Dependencies: Step 1
+   - Risk: Medium — nothing fails when this is forgotten.
+4. **What visitors get** (File: lib/content.ts)
+   - Action: Extend `visiblePosts()`, the condition that both kinds of lists and the post's own page
+     share, and `getPublicAddresses()`, which spells it out once more for the sitemap.
+   - Why: Every read path must agree; filtering all but one is the leak.
+   - Dependencies: Step 1
+   - Risk: Medium — a missed place is invisible until the first post is over.
 
-### Phase 2: Admin affordance (2 files)
-3. **Show scheduled state in the posts editor** (File: components/blocks/post-display-block.tsx and
-   the posts editor it renders)
-   - Action: Label a post whose `publishedAt` is in the future.
-   - Dependencies: Step 2
+### Phase 2: Editing (3 files)
+5. **Field and mark** (Files: components/news/post-dialog.tsx,
+   components/blocks/editors/post-list-editor.tsx, app/admin/posts/page.tsx)
+   - Action: A date that may stay empty, and "Over since …" where a waiting post says "Appears on …".
+   - Dependencies: Steps 2 and 4
    - Risk: Low
 
 ## Guards, Audit, and Revalidation
 | Route | Role gate | Editing lock | Audit entity + snapshot | Revalidates |
 |---|---|---|---|---|
-| `PUT /api/posts/[id]` (unchanged) | `requireAdmin` | yes | `Post` / existing snapshot | the owning page path |
+| `POST /api/posts`, `PUT /api/posts/[id]` (guards unchanged) | `requireAdmin` | yes | `Post` / `postSnapshot` | the whole site, through `changeResponse` |
 
 ## Verification Strategy
-- Typecheck + lint.
+- Typecheck + lint, and `npm test`: the tests of undo go through every kind of entry.
 - Build: not required — no route or boundary change.
-- Manual: create a post dated one minute out, confirm it is hidden as a logged-out visitor in both a
-  Post List and a Post Display block, visible in edit mode, and appears after the minute passes.
+- Manual: a post that ended yesterday is gone for a logged-out visitor from its list, from a block with
+  the latest news, from its own address and from `/sitemap.xml`, and marked for an admin. Delete it and
+  undo that: the end date is back.
 
 ## Production-Safety Checklist
-- [x] No migration in this change
+- [x] The migration adds one nullable column: no ids, no backfill
 - [x] `prisma/seed.ts` untouched
 - [x] No new env vars
 - [x] No Docker/deploy changes
-- [ ] Delete the scratch scheduled post before finishing
+- [ ] Delete the scratch post before finishing
 
 ## Risks & Mitigations
-- **Risk**: A third read path for posts is added later and forgets the filter.
-  - Mitigation: Put the filter in one exported predicate in `lib/content.ts` and have both queries use
-    it, so a new query has an obvious thing to reuse.
+- **Risk**: A read path for posts is added later and forgets the condition.
+  - Mitigation: Let the sitemap use `visiblePosts()` too, so that the condition exists once.
 
 ## Success Criteria
-- [ ] Scheduled posts hidden from visitors in both Post List and Post Display
-- [ ] Visible to admins in edit mode, labeled as scheduled
-- [ ] Admin post-slug directory still lists them
+- [ ] A post that is over is hidden from visitors in all four places, and visible to admins
+- [ ] Undo and restore keep the end date
 - [ ] Docs updated where post behavior is described
 ```
 
@@ -233,7 +234,7 @@ time passes, without changing how Post List blocks own their posts.
 ## Red Flags To Check
 
 - A migration whose backfill keys on anything read from `prisma/dev.db`
-- A seed change that is not an upsert or a guarded insert
+- A write in `prisma/seed.ts` that changes what is already there
 - A new mutating route with no stated role gate, audit entity, or revalidation path
 - A shared module that would pull Prisma into the client chain
 - A plan that assumes a project-wide test suite, a background job scheduler, or a staging environment

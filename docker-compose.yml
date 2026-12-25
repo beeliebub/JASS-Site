@@ -1,11 +1,30 @@
-# Compose file used by the VPS provisioning and deploy scripts — see
-# docs/DEPLOYMENT.md. Host-level Caddy (see Caddyfile) reverse-proxies to
-# this container on localhost:3000, so the app port is bound to loopback.
+# Runs the site. ./setup.sh does this for you; see docs/DEPLOYMENT.md.
+# Caddy runs on the host (see Caddyfile) and forwards visitors to the app on
+# localhost:3000, so the port is only reachable from the server itself.
+
+# Fixed instead of taken from the folder name, so a new checkout in another
+# folder replaces the old containers rather than fighting them for port 3000.
+name: jass
+
+x-container: &container
+  restart: unless-stopped
+  init: true
+  # By default Docker keeps the complete output of a container forever.
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+  # The site runs as root inside its container and needs none of root's special
+  # rights, except to write in folders of ./data that belong to someone else.
+  cap_drop: [ALL]
+  cap_add: [DAC_OVERRIDE]
 
 services:
   web:
+    <<: *container
     build: .
-    restart: unless-stopped
+    image: jass-web
     ports:
       - "127.0.0.1:3000:3000"
     env_file:
@@ -15,12 +34,38 @@ services:
       # in-container bind-mount path below. Deliberately /app/data, not
       # /app/prisma -- the Dockerfile bakes schema.prisma/migrations/seed.ts
       # into /app/prisma, and bind-mounting straight onto that path would
-      # shadow them, breaking `prisma migrate deploy` and `npm run db:seed`.
+      # shadow them, so no start could update the database anymore.
       DATABASE_URL: "file:/app/data/dev.db"
       UPLOADS_DIR: /app/uploads
     volumes:
-      # Named/bind-mounted so the SQLite file persists across
-      # `docker compose up --build` redeploys.
+      # Everything the site stores lives in ./data, outside the image, so
+      # rebuilding or replacing the containers never touches it.
       - ./data/db:/app/data
       - ./data/backups:/app/backups
       - ./data/uploads:/app/uploads
+    healthcheck:
+      # The home page needs both Next.js and the database. Anything below 500
+      # counts: an unpublished home page is an editing choice, not an outage.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.status < 500 ? 0 : 1), () => process.exit(1))"]
+      interval: 15s
+      timeout: 10s
+      retries: 4
+      start_period: 60s
+
+  # Takes a database snapshot every day into ./data/backups. A container rather
+  # than a job on the host, because the host has neither Node nor this app's
+  # DATABASE_URL.
+  backup:
+    <<: *container
+    image: jass-web
+    pull_policy: never
+    depends_on:
+      web:
+        condition: service_healthy
+    entrypoint: ["bash", "scripts/container-backup.sh"]
+    command: []
+    environment:
+      DATABASE_URL: "file:/app/data/dev.db"
+    volumes:
+      - ./data/db:/app/data
+      - ./data/backups:/app/backups

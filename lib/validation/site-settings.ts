@@ -2,10 +2,8 @@ import { z } from "zod";
 
 /**
  * Site-wide settings (editing access, favicon, and link-share/embed defaults).
- * Structural validation only -- `faviconImageId`/`embedImageId` are
- * re-validated against real `UploadedImage` rows in the API route (never
- * trust a client-supplied id blindly), mirroring how Page.slug uniqueness is
- * checked in the route rather than inside Zod (lib/validation/custom-themes.ts).
+ * Whether the chosen pictures exist is checked with the change itself
+ * (app/api/site-settings/route.ts).
  *
  * 70/200 char caps match standard OG/Twitter card title/description limits.
  */
@@ -16,6 +14,14 @@ export const siteSettingsUpdateSchema = z.object({
   embedDescription: z.string().max(200).nullable().optional(),
   pageTitleSuffix: z.string().max(40).nullable().optional(),
   editingEnabled: z.boolean().optional(),
+  wikiHouseRules: z.string().trim().max(4000).nullable().optional(),
 });
+
+/**
+ * Settings that only an OWNER may change, through the settings route as well
+ * as by undoing an older change. They also stay changeable while editing is
+ * locked: one of them is the lock.
+ */
+export const OWNER_ONLY_SETTINGS = ["editingEnabled", "wikiHouseRules"] as const satisfies readonly (keyof SiteSettingsUpdateInput)[];
 
 export type SiteSettingsUpdateInput = z.infer<typeof siteSettingsUpdateSchema>;

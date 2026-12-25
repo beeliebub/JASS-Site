@@ -1,46 +1,69 @@
-import type { Rule, RuleSection } from "@/app/generated/prisma/client";
+import type { CSSProperties, ReactNode } from "react";
+import { Section } from "@/components/blocks/section";
 
-function pad(n: number) {
-  return n.toString().padStart(2, "0");
+/** Rules are looked up by their number. Steps are followed from the first to the last, so they stand along a way. */
+export type RuleLayout = "rules" | "steps";
+
+type RuleSectionProps = {
+  id: string;
+  layout: RuleLayout;
+  title?: ReactNode;
+  description?: ReactNode;
+  /** The titles of its rules: they decide how steps are laid out. */
+  titles: readonly string[];
+  /** Editor only: moves and deletes the section. */
+  controls?: ReactNode;
+  /** List items. */
+  children: ReactNode;
+  footer?: ReactNode;
+};
+
+/** One section of a rules block. The text slots take nodes, so the editor puts its fields into the very markup visitors get. */
+export function RuleSectionFrame({ id, layout, title, description, titles, controls, children, footer }: RuleSectionProps) {
+  const across = titles.length <= 4 && titles.every((text) => text.length <= 40);
+  return (
+    <Section
+      id={id}
+      follow={layout === "rules"}
+      margin={
+        (title || description) && (
+          <>
+            {title && <h2>{title}</h2>}
+            {description && <p>{description}</p>}
+            {controls}
+          </>
+        )
+      }
+    >
+      {titles.length > 0 && (
+        // Two steps don't fill the width: with columns that wide they would lose each other.
+        <ol className={layout === "rules" ? "rules" : `trail ${across ? "trail--across" : ""}`} style={{ "--columns": Math.max(3, titles.length) } as CSSProperties}>
+          {children}
+        </ol>
+      )}
+      {footer}
+    </Section>
+  );
 }
 
-export function RuleSectionBlock({
-  section,
-  startIndex,
-}: {
-  section: RuleSection & { rules: Rule[] };
-  startIndex: number;
-}) {
-  return (
-    <section aria-labelledby={`${section.id}-heading`} className="scroll-mt-24">
-      <div className="mb-4 sm:mb-5">
-        <h2
-          id={`${section.id}-heading`}
-          className="text-xl font-semibold tracking-tight text-balance text-foreground sm:text-2xl"
-        >
-          {section.title}
-        </h2>
-        <p className="mt-1 text-sm text-pretty text-muted">{section.description}</p>
-      </div>
+type RuleItemProps = {
+  layout: RuleLayout;
+  number: number;
+  /** One level below the title of its section, if that has one. */
+  heading: "h2" | "h3";
+  title: ReactNode;
+  description: ReactNode;
+  controls?: ReactNode;
+};
 
-      <ol className="divide-y divide-border rounded-md border border-border bg-surface">
-        {section.rules.map((rule, i) => (
-          <li key={rule.id} className="flex gap-4 px-4 py-4 sm:gap-6 sm:px-6 sm:py-5">
-            <span
-              aria-hidden
-              className="shrink-0 font-mono text-sm text-primary sm:text-base"
-            >
-              {pad(startIndex + i)}
-            </span>
-            <div className="min-w-0">
-              <h3 className="font-medium text-balance text-foreground sm:text-lg">{rule.title}</h3>
-              <p className="mt-1 text-sm leading-relaxed text-pretty text-muted break-words">
-                {rule.description}
-              </p>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
+export function RuleItem({ layout, number, heading: Heading, title, description, controls }: RuleItemProps) {
+  const [item, id] = layout === "rules" ? ["rule", `rule-${number}`] : ["step", undefined];
+  return (
+    <li id={id} className={item}>
+      <span className={`${item}__number`}>{number}</span>
+      <Heading className={`${item}__title`}>{title}</Heading>
+      <p className={`${item}__text`}>{description}</p>
+      {controls}
+    </li>
   );
 }

@@ -1,46 +1,35 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import type { TestProject } from "vitest/node";
 
-/**
- * Tests run against a dedicated SQLite file, never prisma/dev.db -- a test
- * run creates and deletes User rows (including raw-SQL role writes outside
- * the Role enum), and that must never touch real development data.
- */
-const TEST_DB_PATH = path.join(process.cwd(), "prisma", "test.db");
-const TEST_DATABASE_URL = `file:${TEST_DB_PATH}`;
-
-function removeTestDbFiles() {
-  for (const suffix of ["", "-journal", "-wal", "-shm"]) {
-    const candidate = `${TEST_DB_PATH}${suffix}`;
-    if (!fs.existsSync(candidate)) continue;
-    try {
-      fs.rmSync(candidate);
-    } catch (error) {
-      // Windows keeps the file locked briefly after better-sqlite3's
-      // connection closes. A leftover file is harmless -- the next run's
-      // setup() recreates it from migrations before any test reads it.
-      console.warn(`Could not remove ${candidate} (will be recreated next run):`, error);
-    }
+declare module "vitest" {
+  export interface ProvidedContext {
+    /** A migrated, empty database that every test file copies for itself. */
+    databaseTemplate: string;
   }
 }
 
-export async function setup() {
-  removeTestDbFiles();
+/**
+ * Tests never touch prisma/dev.db: they create and delete accounts, pages and
+ * keys. Their databases live in a folder of their own outside the project,
+ * which is removed after the run.
+ */
+export default function setup(project: TestProject) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "jass-test-"));
+  const template = path.join(folder, "template.db");
   // --no-turbofan runs WASM-dependent Prisma correctly on this machine's
   // Node install -- see CLAUDE.md's "Known environment issue" section. It
   // must be passed directly to this node invocation, not via npx/npm.
-  execFileSync(
-    process.execPath,
-    ["--no-turbofan", "node_modules/prisma/build/index.js", "migrate", "deploy"],
-    {
-      cwd: process.cwd(),
-      env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL },
-      stdio: "inherit",
-    },
-  );
-}
+  execFileSync(process.execPath, ["--no-turbofan", "node_modules/prisma/build/index.js", "migrate", "deploy"], {
+    env: { ...process.env, DATABASE_URL: `file:${template}` },
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  project.provide("databaseTemplate", template);
 
-export async function teardown() {
-  removeTestDbFiles();
+  return () => {
+    // Windows keeps a file locked for a moment after its connection closes.
+    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  };
 }

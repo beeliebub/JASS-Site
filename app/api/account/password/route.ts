@@ -1,60 +1,42 @@
 import bcrypt from "bcrypt";
-import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { checkRateLimit, resetRateLimit } from "@/lib/rate-limit";
-import {
-  apiSuccess,
-  badRequest,
-  conflict,
-  internalError,
-  unauthorized,
-  validationError,
-} from "@/lib/api-response";
-import { changePasswordSchema } from "@/lib/validation/pages";
+import { unauthorized } from "@/lib/api-response";
+import { PASSWORD_CHANGED, recordAuditLog, userSnapshot } from "@/lib/audit-log";
+import { getSessionUser } from "@/lib/auth-guard";
+import { changeResponse } from "@/lib/change-response";
+import { checkOwnPassword } from "@/lib/own-password";
+import { readBody } from "@/lib/request-body";
+import { changePasswordSchema } from "@/lib/validation/users";
 
 /**
- * Self-service password change. Deliberately a brand-new route,
- * not a reuse of the owner-only `PUT /api/users/[id]`: this one is reachable
- * by any signed-in user (ADMIN or OWNER) but only ever touches the caller's
- * own row via `session.user.id`, never a body/param-supplied id.
+ * Changes the password of whoever is signed in, and only theirs: the account
+ * comes from the session, never from the request. Every session opened with
+ * the old password ends with it (lib/session-user.ts), this one included, so
+ * the form signs in again right away.
  */
 export async function PUT(req: Request) {
-  const session = await auth();
-  if (!session?.user?.id) return unauthorized();
+  const user = await getSessionUser();
+  if (!user?.id) return unauthorized();
+  const { id } = user;
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return badRequest("Request body must be valid JSON.");
-  }
+  const body = await readBody(req, changePasswordSchema);
+  if (body instanceof Response) return body;
+  const refused = await checkOwnPassword(id, body.currentPassword);
+  if (refused) return refused;
+  const passwordHash = await bcrypt.hash(body.newPassword, 12);
 
-  const parsed = changePasswordSchema.safeParse(body);
-  if (!parsed.success) return validationError(parsed.error);
+  return changeResponse("User", async (tx) => {
+    const existing = await tx.user.findUnique({ where: { id } });
+    if (!existing) return null;
 
-  const rateLimitKey = `password-change:${session.user.id}`;
-  if (!checkRateLimit(rateLimitKey)) {
-    return conflict("Too many attempts. Try again in a few minutes.");
-  }
-
-  try {
-    const existing = await prisma.user.findUnique({ where: { id: session.user.id } });
-    if (!existing) return unauthorized();
-
-    const valid = await bcrypt.compare(parsed.data.currentPassword, existing.passwordHash);
-    if (!valid) return badRequest("Current password is incorrect.");
-
-    const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
-
-    await prisma.user.update({
-      where: { id: session.user.id },
-      data: { passwordHash },
+    await tx.user.update({ where: { id }, data: { passwordHash } });
+    await recordAuditLog(tx, {
+      entityType: "User",
+      entityId: id,
+      action: "update",
+      before: userSnapshot(existing),
+      after: { ...userSnapshot(existing), ...PASSWORD_CHANGED },
+      actorEmail: existing.email,
     });
-
-    resetRateLimit(rateLimitKey);
-
-    return apiSuccess({ ok: true });
-  } catch (error) {
-    return internalError(error);
-  }
+    return { ok: true };
+  });
 }

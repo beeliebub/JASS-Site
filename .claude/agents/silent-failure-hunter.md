@@ -25,13 +25,12 @@ This project uses deliberate, documented fallbacks, and confusing them with sile
 everyone's time. Learn the difference before reporting:
 
 **Legitimate (do not report as-is):**
-- `page-renderer.tsx` re-parsing `Block.data` and falling back to `defaultBlockData` when validation
-  fails — a corrupt row must not crash a visitor's page.
+- `lib/block-data.ts` replacing the parts of a stored `Block.data` that no longer fit with their defaults
+  — a corrupt row must not crash a visitor's page.
 - `safeJsonParse` returning `{}` for unparseable field config in the render path.
 - `getSiteContent()` falling back to `siteConfig` values when a `ContentBlock` row is missing, so a
   freshly-seeded database renders placeholder text instead of throwing.
-- `unlinkIgnoringMissing()` ignoring `ENOENT`, and `deleteIfExists()` tolerating Prisma `P2025` —
-  both are "already gone is not a failure," and both re-throw everything else.
+- Deleting a file with `force: true`, because "already gone" is not a failure. Everything else is thrown.
 - `extractPageId()` returning `null` for entity types that genuinely are not on a page.
 
 **Silent failure (report):** the same shape applied where the caller cannot distinguish "absent" from
@@ -49,9 +48,9 @@ everyone's time. Learn the difference before reporting:
 ### 2. Inadequate Logging
 
 - `console.log`/`console.error` with no context about which entity or request failed. The established
-  shape is `internalError(error)` in `lib/api-response.ts`, which logs server-side and returns a
-  generic body, and `conflictFrom(error)` in `lib/audit-log.ts`, which logs and returns an actionable
-  message.
+  shape is `internalError(error, doing)` in `lib/api-response.ts`, which logs on the server what was
+  being done and returns a generic body, and `refuse("reason")` in `lib/audit-entities.ts` for a conflict
+  that the person at the other end can do something about.
 - Logging only `error.message` and dropping the stack.
 - Log-and-continue where the correct behavior is to abort — e.g. continuing a multi-step write after
   one step failed.
@@ -70,8 +69,8 @@ everyone's time. Learn the difference before reporting:
 - **Floating promises** — an async call that is neither awaited nor `.catch()`-ed. In a route handler
   this can let the response return before the write lands.
 - A `catch` inside a `prisma.$transaction` callback that returns a value instead of throwing, so the
-  transaction **commits** after an internal failure. `undoAuditEntryOrThrow` exists precisely because
-  the non-throwing variant would do this — a new transaction callback that swallows and returns is
+  transaction **commits** after an internal failure. `refuse()` in `lib/audit-entities.ts` throws, and
+  never returns, precisely because of this — a new transaction callback that swallows and returns is
   the same bug.
 - Re-wrapping an error without preserving the cause (`new Error(e.message)` instead of
   `new Error(msg, { cause: e })`).
@@ -79,13 +78,14 @@ everyone's time. Learn the difference before reporting:
 
 ### 5. Missing Error Handling
 
-- `await req.json()` without the `try { … } catch { return badRequest(...) }` guard every established
-  route handler uses.
+- `req.json()` in a route handler instead of `readBody(req, schema)`, which answers when the body is too
+  large, not JSON, or not valid.
 - Filesystem I/O (`lib/uploads.ts` call sites, backup/seed scripts) with no handling and no message.
-- An outbound network call (`lib/mc-status.ts`, resource-pack fetches) with no timeout and no failure
-  path, so a slow host stalls a render.
-- A mutation with no `revalidatePath`, which is not an exception but is the same failure shape from
-  the admin's point of view: the action reported success and the page still shows the old content.
+- An outbound network call (the ping behind `lib/mc-status.ts` is the only one) with no timeout and no failure path,
+  so a slow host stalls a render.
+- A mutation past `changeResponse` with no `revalidatePath`, which is not an exception but is the same
+  failure shape from the admin's point of view: the action reported success and the page still shows the
+  old content.
 
 ## Output Format
 

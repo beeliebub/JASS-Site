@@ -28,19 +28,29 @@ in `prisma.config.ts`, and the client needs an explicit driver adapter (see
   `node --no-turbofan node_modules/prisma/build/index.js migrate dev --name <name>`.
 - `tsc` / eslint → `node --no-turbofan node_modules/typescript/lib/tsc.js --noEmit`,
   `node --no-turbofan node_modules/eslint/bin/eslint.js`.
-- Seed / create-admin (tsx) → `node --no-turbofan -r tsx/cjs prisma/seed.ts`.
+- Seed / backup (tsx) → `node --no-turbofan -r tsx/cjs prisma/seed.ts`.
 
 Retry with these flags before assuming something is actually broken.
 
+### Running the live site: only `./setup.sh`
+Whoever runs the site uses one command, `./setup.sh`, and does everything else in the browser. A server
+task becomes part of setup, an everyday task becomes a page under `/admin`. Do not add npm scripts for
+them, or documentation that has someone type docker commands or edit files on the server. Setup creates
+the first `OWNER` account; every other account is made at `/admin/users` by an owner or a developer. A
+`DEVELOPER` has every right of an `OWNER`: check for both with `isOwnerRole()` (`lib/roles.ts`) or
+`requireOwner()`, never by comparing with `"OWNER"`.
+
 ### Production-safety (every change touching prisma/, seed, env, or deploy files)
-This checkout is the development/source repository, not the live site. The live
-site is deployed later by pulling this repo to a VPS and running
-`prisma migrate deploy` + `npm run db:seed -- --pages-only` against a **different** SQLite database.
-There is no staging environment — this is a careful read of the diff.
+This checkout is the development/source repository, not the live site. The live site is updated by running
+`./setup.sh` on a VPS, which pulls this repo and replaces the container. Every start of the container
+applies missing migrations, to a copy that then takes the database's place, and runs the seed
+(`scripts/container-start.sh`): unattended, against a **different** SQLite database. There is no staging
+environment — this is a careful read of the diff.
 - **No hardcoded ids/rows from this dev DB in a migration.** Backfills must key on
   stable identifiers (slugs, type strings, FKs), never a literal cuid/id/count read off
   `prisma/dev.db`. (A hardcoded id already broke a real deploy once — commit `ac831b6`.)
-- **`prisma/seed.ts` stays idempotent** — every write is an upsert (or guarded insert).
+- **`prisma/seed.ts` never changes what is there** — it fills an empty database, and otherwise only adds
+  a row after proving that it is missing. Its texts are in `lib/starter-content.ts`.
 - **New/changed env vars** documented in both `.env.example` and `docs/DEPLOYMENT.md`.
 - **New Docker/deploy dependencies** reflected in `Dockerfile` / `docker-compose.yml` /
   `docs/DEPLOYMENT.md`.
@@ -54,13 +64,25 @@ Nested paths under `rules`, `wiki`, and `home` remain valid.
 
 Auth.js JWT sessions refresh role, email, and name from the live user row on each authenticated request.
 
+### Changing data
+All requests share one SQLite connection, so a write outside of a transaction can disappear when another
+request's transaction rolls back. Every mutating route is: guard → editing lock → `readBody(req, schema)`
+→ `changeResponse(...)` (`lib/change-response.ts`), with everything it depends on read inside that
+transaction, and a `recordAuditLog(...)` so that it can be undone. ESLint refuses writes past it.
+
+### The wiki entrance
+`/api/wiki` lets a language model keep the wiki up to date with a key that opens nothing else
+(`/admin/wiki-assistant`). What `GET /api/wiki` tells it (`lib/wiki-entrance/{guide,standards}.ts`) is part
+of the contract: change it together with what the entrance accepts.
+
 ### Verification
 Typecheck → lint → build only when routing or the server/client boundary changed → manual walkthrough
-against `npm run dev`. vitest (`npm test`) is installed, but used narrowly: direct contract tests for
-a handful of security-sensitive route handlers (see `app/api/panel/identity/route.test.ts`), not a
-project-wide suite. Tests run against a dedicated `prisma/test.db` (migrated fresh per run, torn down
-after via `test/global-setup.ts`), never `prisma/dev.db`. Most of the app still has no test coverage
-and relies on the manual walkthrough.
+against `npm run dev`. vitest (`npm test`) is installed, but used narrowly: contract tests for security
+gates (see `app/api/panel/identity/route.test.ts`), for what keeps data intact (undo, revisions, the wiki
+entrance), and for the scripts that run unattended against the live database
+(`scripts/container-start.test.ts`), not a project-wide suite. Every test file gets its own migrated
+database outside the project (`test/global-setup.ts`), never `prisma/dev.db`. Most of the app still has no
+test coverage and relies on the manual walkthrough.
 
 ### `PLAN.md` is an ephemeral work queue, not documentation
 Never treat it as a source of truth about how the site behaves, and never migrate its contents into
@@ -89,7 +111,7 @@ Reusable, task-specific playbooks. Load a skill's `SKILL.md` when the task match
 `jass-stack-pro` — this stack (Next 16 / Prisma 7 / Auth.js v5) and this app's architecture: the
 block system, the route contract, theming, uploads, and the deploy reality.
 `typescript-coding-standards` — TypeScript conventions here: type design, Zod style, error handling,
-async discipline, module boundaries, and the no-test-runner verification loop.
+async discipline, module boundaries, and how changes are verified.
 
 Generic (cross-project baselines): `prisma-patterns`, `database-migrations`, `backend-patterns`,
 `api-design`, `error-handling`, `nextjs-turbopack`, `react-patterns`, `react-testing`,
@@ -113,8 +135,7 @@ Generic (cross-project baselines): `prisma-patterns`, `database-migrations`, `ba
   sequence: scope → explore → design → harden the design → implement → verify → production-safety
   pass → review → sync docs → append newly discovered hardening patterns → keep the agent/skill files
   current → summarize. The pattern library is append-only and grows every run.
-- **Codex CLI** — role agents live in `.codex/agents/*.toml` (see below). There is no orchestrator
-  equivalent; drive the same sequence manually and follow the same rules.
 - **Codex CLI** — role agents live in `.codex/agents/*.toml`, registered in
   `.codex/config.toml` (`explorer`, `reviewer`, `docs_researcher`). Steer them with
-  `/agent`. See `.codex/AGENTS.md` for Codex specifics.
+  `/agent`. There is no orchestrator equivalent; drive the same sequence manually and follow the same
+  rules. See `.codex/AGENTS.md` for Codex specifics.

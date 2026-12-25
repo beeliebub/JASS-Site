@@ -1,0 +1,118 @@
+html {
+  -webkit-text-size-adjust: 100%;
+  /* The header is always on screen: what a link jumps to must not end up under it. */
+  scroll-padding-top: 6rem;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font: 400 var(--text-base) / var(--text-base--line-height) var(--font-sans);
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+/*
+ * What headings are set in until Besley has arrived. next/font makes a face of this name too, but as wide as the thin
+ * Besley. The bold one is wider still, and a heading would break into other lines the moment it arrives.
+ */
+@font-face {
+  font-family: "Besley Fallback";
+  font-weight: 700 900;
+  src: local("Times New Roman Bold"), local("TimesNewRomanPS-BoldMT"), local("Liberation Serif Bold");
+  size-adjust: 128.6%;
+  ascent-override: 97.2%;
+  descent-override: 33%;
+  line-gap-override: 0%;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  font-weight: 760;
+  line-height: 1.12;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: var(--text-3xl);
+}
+
+h2 {
+  font-size: var(--text-2xl);
+}
+
+h3 {
+  font-size: var(--text-xl);
+}
+
+h4 {
+  font-size: var(--text-lg);
+}
+
+p,
+li,
+dd {
+  text-wrap: pretty;
+}
+
+/* On its own patch of paper, so that a command is readable on every field. It goes to the next line as a whole, and is only broken where it is longer than a line. */
+code,
+kbd {
+  display: inline-block;
+  max-width: 100%;
+  margin-block: -0.2em;
+  padding: 0.1em 0.35em;
+  background: var(--surface-2);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+/* The line under a link would leave it out. */
+a code {
+  display: inline;
+}
+
+kbd {
+  border: var(--pen-thin) solid var(--border-strong);
+  border-bottom-width: 3px;
+  background: var(--background);
+}
+
+pre code {
+  display: inline;
+  padding: 0;
+  background: none;
+  font: inherit;
+  overflow-wrap: normal;
+}
+
+/* The ring is the ink of the field it stands on (--focus), so it never depends on a color somebody picked. */
+:focus-visible {
+  outline: 3px solid var(--focus, var(--foreground));
+  outline-offset: 3px;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+/* Whoever asked for less motion gets none, wherever it comes from. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

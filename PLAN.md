@@ -2,10 +2,6 @@
 
 The website-side implementation is complete. The items below are what remains. Checks marked *local* ran against a scratch copy of the database or a scratch Caddy instance on high ports; none touched the live proxy or the live database.
 
-## Actionable on the website
-
-- **Session route returns `401` during a database lock, not the documented `5xx`.** Evidence (*local*, `app/api/panel/session/route.ts`): with an exclusive lock held on a copy of the database for 12 to 15 seconds, `GET /api/panel/session` with a valid OWNER cookie returned `401` after about 6 seconds. The identity route returned `500` under the same lock. The `jwt` callback's `unknown` branch did run and log, and Auth.js then logged a `JWTSessionError` (cause `invalid type: unit value, expected usize`). Auth.js's session action turns that failure into a null session, so `auth()` cannot distinguish "lookup failed" from "not signed in", and the route's independent live read never runs. The panel treats `401` as "not signed in" and redirects to login; `docs/DESIGN.md` §4 requires `5xx` for "unavailable". No `Set-Cookie` is sent on the failing response, so the site token is not cleared. Needed: make a database failure on this route return `5xx` (for example by decoding the session cookie in the route and doing the live read there), then run the auth-gate hardening pass and re-run the lock probe. The comment in the route claims the live read covers this case; it does not.
-
 ## Decisions needed before the walkthrough can be written
 
 - **"Demoted returns `user: null`" cannot happen with the current roles.** The role enum has only `OWNER` and `ADMIN`, and both are eligible. Demotion returns the new role on the next request (*local*: OWNER to ADMIN was reflected by both routes with no re-login). Only deletion yields `user: null`. Decide whether demotion should remove panel access (which needs a third role or an explicit status) or whether the walkthrough should only expect deletion to return `null`.

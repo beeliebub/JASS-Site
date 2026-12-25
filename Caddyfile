@@ -1,8 +1,7 @@
-# Caddyfile installed by the VPS provisioning script — see docs/DEPLOYMENT.md.
-# Assumes Caddy runs on the host (not in Docker) alongside the Minecraft
-# server, and the Next.js app runs in Docker bound to 127.0.0.1:3000 (see
-# docker-compose.yml). Caddy handles TLS termination and automatic HTTPS
-# certificate issuance/renewal.
+# Template for this site's part of /etc/caddy/Caddyfile. ./setup.sh fills in the
+# real domain and installs it; see docs/DEPLOYMENT.md. Caddy runs on the server
+# itself, takes care of HTTPS, and passes visitors on to the app, which runs in
+# Docker on 127.0.0.1:3000 (docker-compose.yml).
 
 justasimpleserver.net, www.justasimpleserver.net {
     # `handle` takes a single matcher, so the paths go in a named path matcher.
@@ -15,12 +14,21 @@ justasimpleserver.net, www.justasimpleserver.net {
     import /etc/caddy/conf.d/*.caddy
 
     handle {
-        encode gzip
+        # The app itself refuses more than 1 MiB, with an explanation, except for the
+        # two uploads. The sign-in is not covered by that: Auth.js reads what it gets.
+        # This stops whoever sends far more before it reaches the app.
+        @no_upload not path /api/uploads/images /api/resource-pack
+        request_body @no_upload {
+            max_size 2MB
+        }
+        encode zstd gzip
         reverse_proxy 127.0.0.1:3000
     }
 
+    # The question mark: only for answers that do not have the header yet. The app
+    # sends its own (next.config.ts); a second one would contradict it.
     header {
-        Strict-Transport-Security "max-age=31536000; includeSubDomains"
-        X-Content-Type-Options "nosniff"
+        ?Strict-Transport-Security "max-age=31536000"
+        ?X-Content-Type-Options "nosniff"
     }
 }

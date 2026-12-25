@@ -9,36 +9,48 @@
     "lint": "eslint",
     "test": "vitest run",
     "db:seed": "tsx prisma/seed.ts",
-    "db:backup": "tsx scripts/backup-db.ts",
-    "create-admin": "tsx scripts/create-admin.ts"
+    "db:backup": "tsx scripts/backup-db.ts"
   },
   "dependencies": {
-    "@prisma/adapter-better-sqlite3": "^7.8.0",
-    "@prisma/client": "^7.8.0",
+    "@prisma/adapter-better-sqlite3": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "@types/bcrypt": "^6.0.0",
     "bcrypt": "^6.0.0",
-    "minecraft-server-util": "^5.4.4",
-    "next": "16.2.10",
-    "next-auth": "^5.0.0-beta.31",
-    "react": "19.2.4",
-    "react-colorful": "^5.7.0",
-    "react-dom": "19.2.4",
+    "next": "16.5.3",
+    "next-auth": "^5.0.0-beta.32",
+    "property-information": "^7.2.0",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
     "react-markdown": "^10.1.0",
     "rehype-sanitize": "^6.0.0",
-    "zod": "^4.4.3"
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.1.2",
+    "sharp": "^0.35.6",
+    "unified": "^11.0.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
+    "@types/hast": "^3.0.4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "dotenv": "^17.4.2",
     "eslint": "^9",
-    "eslint-config-next": "16.2.10",
-    "prisma": "^7.8.0",
+    "eslint-config-next": "16.5.3",
+    "prisma": "^7.10.1",
     "tailwindcss": "^4",
     "tsx": "^4.23.0",
     "typescript": "^5",
     "vitest": "^4.1.11"
+  },
+  "allowScripts": {
+    "@prisma/engines": true,
+    "bcrypt": true,
+    "better-sqlite3": true,
+    "esbuild": true,
+    "prisma": true,
+    "unrs-resolver": true
   }
 }

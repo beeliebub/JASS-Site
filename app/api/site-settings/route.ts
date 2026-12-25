@@ -1,100 +1,54 @@
-import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
-import { getSessionUser, requireAdmin, requireEditingEnabled, requireOwner } from "@/lib/auth-guard";
-import {
-  apiSuccess,
-  badRequest,
-  editingDisabled,
-  internalError,
-  unauthorized,
-  validationError,
-} from "@/lib/api-response";
-import { getSiteSettings } from "@/lib/site-settings";
-import { siteSettingsUpdateSchema } from "@/lib/validation/site-settings";
+import { badRequest, editingDisabled, unauthorized } from "@/lib/api-response";
+import { refuse } from "@/lib/audit-entities";
 import { recordAuditLog, siteSettingsSnapshot } from "@/lib/audit-log";
-
-const SINGLETON_ID = "singleton";
-
-export async function GET() {
-  try {
-    return apiSuccess(await getSiteSettings());
-  } catch (error) {
-    return internalError(error);
-  }
-}
+import { requireAdmin, requireEditingEnabled, requireOwner } from "@/lib/auth-guard";
+import { changeResponse } from "@/lib/change-response";
+import { readBody } from "@/lib/request-body";
+import { requireSeen, withSeen } from "@/lib/revision";
+import { SITE_SETTINGS_ID } from "@/lib/site-settings";
+import { OWNER_ONLY_SETTINGS, siteSettingsUpdateSchema } from "@/lib/validation/site-settings";
 
 export async function PUT(req: Request) {
   if (!(await requireAdmin())) return unauthorized();
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return badRequest("Request body must be valid JSON.");
-  }
+  const body = await readBody(req, withSeen(siteSettingsUpdateSchema));
+  if (body instanceof Response) return body;
 
-  const parsed = siteSettingsUpdateSchema.safeParse(body);
-  if (!parsed.success) return validationError(parsed.error);
-
-  const { faviconImageId, embedImageId, embedTitle, embedDescription, pageTitleSuffix, editingEnabled } = parsed.data;
-  const changesEditingLock = editingEnabled !== undefined;
-
-  if (changesEditingLock) {
-    if (!(await requireOwner())) return unauthorized("Owner access required.");
-    if (Object.keys(parsed.data).some((key) => key !== "editingEnabled")) {
-      return badRequest("editingEnabled must be updated by itself.");
-    }
+  const { was, ...changes } = body;
+  const ownerOnly = OWNER_ONLY_SETTINGS.find((name) => changes[name] !== undefined);
+  if (ownerOnly) {
+    if (!(await requireOwner())) return unauthorized("Only an owner or developer can do this.");
+    if (Object.keys(changes).some((key) => key !== ownerOnly)) return badRequest(`${ownerOnly} must be updated by itself.`);
   } else if (!(await requireEditingEnabled())) {
     return editingDisabled();
   }
 
-  try {
-    // Re-validate image ids against real UploadedImage rows server-side --
-    // never trust a client-supplied id blindly (per the security checklist).
-    if (faviconImageId) {
-      const image = await prisma.uploadedImage.findUnique({ where: { id: faviconImageId } });
-      if (!image) return badRequest("faviconImageId does not reference an existing uploaded image.");
-    }
-    if (embedImageId) {
-      const image = await prisma.uploadedImage.findUnique({ where: { id: embedImageId } });
-      if (!image) return badRequest("embedImageId does not reference an existing uploaded image.");
+  const { wikiHouseRules, ...fields } = changes;
+  const data = { ...fields, ...(wikiHouseRules === undefined ? {} : { wikiHouseRules: wikiHouseRules || null }) };
+
+  return changeResponse("Settings", async (tx, { actorEmail }) => {
+    for (const imageId of [data.faviconImageId, data.embedImageId]) {
+      if (imageId && !(await tx.uploadedImage.findUnique({ where: { id: imageId }, select: { id: true } }))) {
+        refuse("The chosen picture no longer exists. Upload it again.");
+      }
     }
 
-    const user = await getSessionUser();
+    // Until the first change there is no row; a new one holds the default of every setting.
+    const where = { id: SITE_SETTINGS_ID };
+    const existing = (await tx.siteSettings.findUnique({ where })) ?? (await tx.siteSettings.create({ data: where }));
+    requireSeen({ stored: existing, next: data, was });
+    // Without a change there is nothing to write down, or to undo.
+    if ((Object.keys(data) as (keyof typeof data)[]).every((name) => data[name] === existing[name])) return { saved: true };
 
-    const data = {
-      ...(faviconImageId !== undefined ? { faviconImageId } : {}),
-      ...(embedImageId !== undefined ? { embedImageId } : {}),
-      ...(embedTitle !== undefined ? { embedTitle } : {}),
-      ...(embedDescription !== undefined ? { embedDescription } : {}),
-      ...(pageTitleSuffix !== undefined ? { pageTitleSuffix } : {}),
-      ...(editingEnabled !== undefined ? { editingEnabled } : {}),
-      updatedBy: user?.email,
-    };
-
-    const existingBefore = await prisma.siteSettings.findUnique({ where: { id: SINGLETON_ID } });
-
-    await prisma.$transaction(async (tx) => {
-      const upserted = await tx.siteSettings.upsert({
-        where: { id: SINGLETON_ID },
-        create: { id: SINGLETON_ID, ...data },
-        update: data,
-      });
-      await recordAuditLog(tx, {
-        entityType: "SiteSettings",
-        entityId: SINGLETON_ID,
-        action: existingBefore ? "update" : "create",
-        before: existingBefore ? siteSettingsSnapshot(existingBefore) : null,
-        after: siteSettingsSnapshot(upserted),
-        actorEmail: user?.email,
-      });
+    const saved = await tx.siteSettings.update({ where, data: { ...data, updatedBy: actorEmail } });
+    await recordAuditLog(tx, {
+      entityType: "SiteSettings",
+      entityId: SITE_SETTINGS_ID,
+      action: "update",
+      before: siteSettingsSnapshot(existing),
+      after: siteSettingsSnapshot(saved),
+      actorEmail,
     });
-
-    // Favicon/embed metadata affects every page, so hit the whole layout.
-    revalidatePath("/", "layout");
-
-    return apiSuccess(await getSiteSettings());
-  } catch (error) {
-    return internalError(error);
-  }
+    return { saved: true };
+  });
 }

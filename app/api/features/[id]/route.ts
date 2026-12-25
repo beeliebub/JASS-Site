@@ -1,7 +1,9 @@
-import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
+import { editingDisabled, unauthorized } from "@/lib/api-response";
+import { featureSnapshot, recordAuditLog } from "@/lib/audit-log";
 import { requireAdmin, requireEditingEnabled } from "@/lib/auth-guard";
-import { apiSuccess, badRequest, editingDisabled, internalError, notFound, unauthorized, validationError } from "@/lib/api-response";
+import { changeResponse, deletedResponse, movedResponse, moveSchema } from "@/lib/change-response";
+import { readBody } from "@/lib/request-body";
+import { requireSeen, withSeen } from "@/lib/revision";
 import { featureUpdateSchema } from "@/lib/validation/content";
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -9,27 +11,27 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   if (!(await requireEditingEnabled())) return editingDisabled();
 
   const { id } = await params;
+  const body = await readBody(req, moveSchema.or(withSeen(featureUpdateSchema)));
+  if (body instanceof Response) return body;
+  if ("move" in body) return movedResponse("Feature", id, body.move, "Feature");
+  const { was, ...fields } = body;
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return badRequest("Request body must be valid JSON.");
-  }
+  return changeResponse("Feature", async (tx, { actorEmail }) => {
+    const existing = await tx.feature.findUnique({ where: { id } });
+    if (!existing) return null;
+    requireSeen({ stored: existing, next: fields, was });
 
-  const parsed = featureUpdateSchema.safeParse(body);
-  if (!parsed.success) return validationError(parsed.error);
-
-  try {
-    const existing = await prisma.feature.findUnique({ where: { id } });
-    if (!existing) return notFound("Feature");
-
-    const feature = await prisma.feature.update({ where: { id }, data: parsed.data });
-    revalidatePath("/wiki");
-    return apiSuccess(feature);
-  } catch (error) {
-    return internalError(error);
-  }
+    const updated = await tx.feature.update({ where: { id }, data: fields });
+    await recordAuditLog(tx, {
+      entityType: "Feature",
+      entityId: id,
+      action: "update",
+      before: featureSnapshot(existing),
+      after: featureSnapshot(updated),
+      actorEmail,
+    });
+    return updated;
+  });
 }
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -37,15 +39,5 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   if (!(await requireEditingEnabled())) return editingDisabled();
 
   const { id } = await params;
-
-  try {
-    const existing = await prisma.feature.findUnique({ where: { id } });
-    if (!existing) return notFound("Feature");
-
-    await prisma.feature.delete({ where: { id } });
-    revalidatePath("/wiki");
-    return apiSuccess({ id });
-  } catch (error) {
-    return internalError(error);
-  }
+  return deletedResponse("Feature", id, "Feature");
 }

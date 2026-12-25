@@ -2,9 +2,42 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin, requireOwner } from "@/lib/auth-guard";
 import { badRequest, internalError, unauthorized } from "@/lib/api-response";
-import { AUDIT_ENTITY_TYPES, extractPageId } from "@/lib/audit-log";
+import { AUDIT_ENTITY_TYPES, extractPageId, type AuditLogEntryRow } from "@/lib/audit-log";
+import { OWNER_ONLY_AUDIT_ENTITY_TYPES } from "@/lib/audit-entity-types";
+import { whyNotUndoable } from "@/lib/audit-undo";
 
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 50;
+
+const idFrom = (json: string | null, field: string): string | null => {
+  try {
+    const value: unknown = json === null ? null : (JSON.parse(json) as Record<string, unknown> | null)?.[field];
+    return typeof value === "string" ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+/** The page each entry is about, as far as it still exists: directly, or by way of the block a card, rule or post is in. */
+async function loadPagesOf(rows: AuditLogEntryRow[]) {
+  const parents = rows.map((row) => {
+    const snapshot = row.before ?? row.after;
+    return { id: row.id, pageId: extractPageId(row), blockId: idFrom(snapshot, "blockId"), sectionId: idFrom(snapshot, "sectionId") };
+  });
+  const select = { id: true, slug: true, title: true } as const;
+  const ids = (field: "pageId" | "blockId" | "sectionId") => [...new Set(parents.map((parent) => parent[field]).filter((id) => id !== null))];
+  const [pages, blocks, sections] = await Promise.all([
+    prisma.page.findMany({ where: { id: { in: ids("pageId") } }, select }),
+    prisma.block.findMany({ where: { id: { in: ids("blockId") } }, select: { id: true, page: { select } } }),
+    prisma.ruleSection.findMany({ where: { id: { in: ids("sectionId") } }, select: { id: true, block: { select: { page: { select } } } } }),
+  ]);
+
+  const byParent = new Map([
+    ...pages.map((page) => [page.id, page] as const),
+    ...blocks.map(({ id, page }) => [id, page] as const),
+    ...sections.map(({ id, block }) => [id, block?.page] as const),
+  ]);
+  return new Map(parents.map(({ id, pageId, blockId, sectionId }) => [id, byParent.get(pageId ?? blockId ?? sectionId ?? "")]));
+}
 
 /**
  * Paginated (page-number, not cursor), newest-first. Response shape is
@@ -31,16 +64,16 @@ export async function GET(req: Request) {
     return badRequest(`Invalid page "${pageParam}".`);
   }
 
-  // User-entity mutations are owner-only everywhere else in this codebase
-  // (GET/POST/PUT/DELETE /api/users/** all gate on requireOwner()) -- a
-  // plain ADMIN must not be able to browse other users' emails/role history
-  // through the audit trail just because it's a different route.
+  // Accounts and wiki keys are owner-only everywhere else in this codebase
+  // (/api/users/** and /api/wiki-keys/** all gate on requireOwner()) -- a
+  // plain ADMIN must not be able to browse them through the audit trail just
+  // because it's a different route.
   const isOwner = await requireOwner();
-  if (entityType === "User" && !isOwner) return unauthorized();
+  if (entityType && OWNER_ONLY_AUDIT_ENTITY_TYPES.includes(entityType) && !isOwner) return unauthorized();
 
   try {
     const where = {
-      ...(entityType ? { entityType } : isOwner ? {} : { entityType: { not: "User" } }),
+      ...(entityType ? { entityType } : isOwner ? {} : { entityType: { notIn: [...OWNER_ONLY_AUDIT_ENTITY_TYPES] } }),
       ...(entityId ? { entityId } : {}),
       ...(actorEmail ? { actorEmail } : {}),
     };
@@ -48,26 +81,21 @@ export async function GET(req: Request) {
     const [rows, total] = await Promise.all([
       prisma.auditLogEntry.findMany({
         where,
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         skip: (page - 1) * PAGE_SIZE,
         take: PAGE_SIZE,
       }),
       prisma.auditLogEntry.count({ where }),
     ]);
 
-    const pageIds = [...new Set(rows.map(extractPageId).filter((id): id is string => id !== null))];
-    const pages = pageIds.length
-      ? await prisma.page.findMany({ where: { id: { in: pageIds } }, select: { id: true, slug: true, title: true } })
-      : [];
-    const pageById = new Map(pages.map((p) => [p.id, p]));
-
+    const pageOf = await loadPagesOf(rows);
     const data = rows.map((row) => {
-      const pageId = extractPageId(row);
-      const resolvedPage = pageId ? pageById.get(pageId) : undefined;
+      const resolvedPage = pageOf.get(row.id);
       return {
         ...row,
         pageSlug: resolvedPage?.slug ?? null,
         pageTitle: resolvedPage?.title ?? null,
+        whyNotUndoable: whyNotUndoable(row),
       };
     });
 
@@ -75,6 +103,6 @@ export async function GET(req: Request) {
 
     return NextResponse.json({ data, page, totalPages }, { status: 200 });
   } catch (error) {
-    return internalError(error);
+    return internalError(error, "listing the changes");
   }
 }

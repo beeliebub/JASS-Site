@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import { Readable } from "node:stream";
+import { editingDisabled, notFound, unauthorized } from "@/lib/api-response";
+import { requireAdmin, requireEditingEnabled } from "@/lib/auth-guard";
+import { deletedResponse } from "@/lib/change-response";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser, requireAdmin, requireEditingEnabled } from "@/lib/auth-guard";
-import { apiSuccess, conflict, editingDisabled, internalError, notFound, unauthorized } from "@/lib/api-response";
-import { imagePath, isUploadedImageInUse } from "@/lib/uploads";
-import { recordAuditLog, uploadedImageSnapshot } from "@/lib/audit-log";
+import { imagePath } from "@/lib/uploads";
 
 const FILENAME_RE = /^([a-f0-9]{40})\.(png|jpe?g|gif|webp)$/;
 
@@ -68,43 +68,6 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ file
   if (!(await requireAdmin())) return unauthorized();
   if (!(await requireEditingEnabled())) return editingDisabled();
 
-  const user = await getSessionUser();
   const { filename: id } = await params;
-
-  try {
-    const existing = await prisma.uploadedImage.findUnique({ where: { id } });
-    if (!existing) return notFound("Image");
-
-    // Re-derive usage server-side right before deleting -- never trust a
-    // client-supplied "this is unused" claim.
-    if (await isUploadedImageInUse(existing)) {
-      return conflict("This image is still referenced by a block or site setting.");
-    }
-
-    // Unlink before deleting the row: if the unlink fails for a reason
-    // other than "already gone" (e.g. a permissions/IO error), the row
-    // stays around as a signal rather than silently vanishing while the
-    // file it pointed at is stranded on disk with nothing left to find it.
-    try {
-      fs.unlinkSync(imagePath(existing.sha1, existing.ext));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-
-    await prisma.$transaction(async (tx) => {
-      await tx.uploadedImage.delete({ where: { id } });
-      await recordAuditLog(tx, {
-        entityType: "UploadedImage",
-        entityId: id,
-        action: "delete",
-        before: uploadedImageSnapshot(existing),
-        after: null,
-        actorEmail: user?.email,
-      });
-    });
-
-    return apiSuccess(null);
-  } catch (error) {
-    return internalError(error);
-  }
+  return deletedResponse("UploadedImage", id, "Picture");
 }

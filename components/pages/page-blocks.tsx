@@ -1,364 +1,163 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useEditMode } from "@/components/admin/edit-mode-context";
-import { useToast } from "@/components/admin/toast";
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
+import Link from "next/link";
+import { createPortal } from "react-dom";
 import { AddButton } from "@/components/admin/list-controls";
-import { BlockShell } from "@/components/blocks/block-shell";
-import {
-  ADDABLE_BLOCK_TYPES,
-  blockComponents,
-  blockTypeLabels,
-  defaultBlockData,
-  type BlockDefinitionWithFields,
-  type ClientBlock,
-  type ReferenceData,
-} from "@/components/blocks/registry";
-import { defaultDataForFields, type BlockFieldType } from "@/lib/validation/block-definitions";
+import { ignoreFailure, useChanges, useSend } from "@/components/admin/use-changes";
+import { useRevisions } from "@/components/admin/use-revisions";
+import { blockEditors } from "@/components/blocks/block-editors";
+import { BlockPicker, type NewBlock } from "@/components/blocks/block-picker";
+import { blockAnchor, BlockShell } from "@/components/blocks/block-shell";
+import { CustomEditor } from "@/components/blocks/editors/custom-editor";
+import type { ClientBlock, ReferenceData, SaveData } from "@/components/blocks/types";
+import { Button, buttonClass } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/dialog";
+import { callApi } from "@/lib/api-client";
+import { BLOCK_TYPE_INFO } from "@/lib/block-types";
+import { moveInList } from "@/lib/move-in-list";
 
-async function parseError(res: Response, fallback: string) {
-  const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-  return body?.error?.message ?? fallback;
-}
+type AnyEditor = ComponentType<{ id: string; data: unknown; references: ReferenceData; onSaveData: SaveData<unknown> }>;
 
-/** Shape `GET /api/block-definitions` returns (see
- * app/api/block-definitions/route.ts) -- `fields[].config` is still the raw
- * JSON string column, matching `defaultDataForFields`'s expected input
- * directly (it parses `config` itself). */
-type BlockDefinitionApiField = {
-  id: string;
-  key: string;
-  label: string;
-  fieldType: string;
-  order: number;
-  required: boolean;
-  helpText: string | null;
-  config: string;
-};
-type BlockDefinitionApiRow = {
-  id: string;
-  name: string;
-  layout: string;
-  renderMode: "fields" | "html";
-  htmlTemplate: string | null;
-  remapThemeColors: boolean;
-  fields: BlockDefinitionApiField[];
-};
-
-function safeJsonParse(raw: string): unknown {
-  try {
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
+function BlockEditor({ block, references, onSaveData }: { block: ClientBlock; references: ReferenceData; onSaveData: SaveData<unknown> }) {
+  const { id, type, data } = block;
+  if (type === "custom") {
+    const definition = references.definitions[block.blockDefinitionId ?? ""];
+    return definition && <CustomEditor id={id} definition={definition} data={data as Record<string, unknown>} renderedHtml={block.renderedHtml} onSaveData={onSaveData as SaveData<Record<string, unknown>>} />;
   }
+  // Each editor knows the data of its own type; a list of mixed blocks can't say so to the compiler.
+  const Editor = blockEditors[type] as unknown as AnyEditor;
+  return <Editor id={id} data={data} references={references} onSaveData={onSaveData} />;
 }
 
-/** Same conversion page-renderer.tsx does server-side for the blocks already
- * on a page at load time -- run here too so a custom block added through the
- * picker below (which didn't exist yet when the server rendered this page)
- * still has a resolvable definition to render against, without needing a
- * full page reload. */
-function toBlockDefinitionWithFields(row: BlockDefinitionApiRow): BlockDefinitionWithFields {
-  return {
-    id: row.id,
-    name: row.name,
-    layout: row.layout,
-    renderMode: row.renderMode,
-    htmlTemplate: row.htmlTemplate,
-    remapThemeColors: row.remapThemeColors,
-    fields: [...row.fields]
-      .sort((a, b) => a.order - b.order)
-      .map((field) => ({
-        id: field.id,
-        key: field.key,
-        label: field.label,
-        fieldType: field.fieldType as BlockFieldType,
-        order: field.order,
-        required: field.required,
-        helpText: field.helpText,
-        config: safeJsonParse(field.config),
-      })),
-  };
+type EditedPage = { pageId: string; blocks: ClientBlock[]; references: ReferenceData };
+
+/** What admins get on a page besides the finished page itself, which comes as `children`. */
+export default function AdminLayer({ editMode, published, children, ...page }: EditedPage & { editMode: boolean; published: boolean; children: ReactNode }) {
+  return (
+    <>
+      {!published && <PublishButton pageId={page.pageId} />}
+      {editMode ? <PageBlocks {...page} /> : children}
+    </>
+  );
 }
 
-/**
- * Client-owned list of a Page's Blocks -- the analogue of
- * RulesEditor/FeaturesEditor's list state, one level up. Renders bare
- * content for visitors/non-edit-mode admins; in edit mode, wraps each block
- * in BlockShell (reorder/delete) and offers an "Add block" picker below the
- * last one, offering both the fixed `ADDABLE_BLOCK_TYPES` and any live
- * admin-authored `BlockDefinition`s.
- */
-export function PageBlocks({
-  pageId,
-  initialBlocks,
-  referenceData,
-}: {
-  pageId: string;
-  initialBlocks: ClientBlock[];
-  referenceData: ReferenceData;
-}) {
-  const { editMode, isAdmin } = useEditMode();
-  const { showError } = useToast();
-  const [blocks, setBlocks] = useState(initialBlocks);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [customDefinitions, setCustomDefinitions] = useState<BlockDefinitionApiRow[]>([]);
-  const saveChains = useRef(new Map<string, Promise<void>>());
-  const saveVersions = useRef(new Map<string, number>());
-  const lastSuccessfulHtml = useRef(new Map<string, string>());
+const subscribeToNothing = () => () => undefined;
 
-  const sorted = [...blocks].sort((a, b) => a.order - b.order);
-  const showChrome = isAdmin && editMode;
+/** Joins the line above a hidden page. That comes from the server (components/pages/site-page.tsx), where a button would become part of what every visitor downloads. */
+function PublishButton({ pageId }: { pageId: string }) {
+  const line = useSyncExternalStore(subscribeToNothing, () => document.getElementById("hidden-page"), () => null);
+  const [published, change] = useChanges(false);
+  const pressed = useRef(false);
+  // The line goes away with the button on it. The keyboard goes on at the switch for edit mode, which is what most people press next.
+  useEffect(
+    () => () => {
+      if (pressed.current && document.activeElement === document.body) document.querySelector<HTMLElement>("header [role='switch']")?.focus({ preventScroll: true });
+    },
+    [],
+  );
+  function publish() {
+    pressed.current = true;
+    ignoreFailure(change(() => true, () => callApi(`/api/pages/${pageId}`, { method: "PUT", body: { published: true } }), "Published. Everybody can see this page now."));
+  }
+  return (
+    line &&
+    createPortal(
+      <Button size="sm" variant="primary" disabled={published} onClick={publish}>
+        Publish
+      </Button>,
+      line,
+    )
+  );
+}
 
-  // Fetched once for the picker's second group (live admin-authored block
-  // types) -- gated on isAdmin since only admins ever see the picker, so a
-  // visitor never pays for this request. Also merged into referenceData
-  // below so a freshly-added custom block instance (whose definition wasn't
-  // part of page-renderer.tsx's server-side prefetch, since it didn't exist
-  // at page-load time) still renders immediately instead of showing
-  // MissingBlockDefinitionNotice until the next reload.
+/** A page in edit mode: every block with its editor, controls to move and delete it, and a picker for new ones. */
+function PageBlocks({ pageId, blocks: storedBlocks, references }: EditedPage) {
+  const confirm = useConfirm();
+  const [blocks, change] = useChanges(storedBlocks);
+  const send = useSend();
+  const saveRevision = useRevisions();
+  /** Where the picker is open: behind this block, or at the end of the page. */
+  const [addingBehind, setAddingBehind] = useState<{ id?: string } | null>(null);
+  const jumpTo = useRef<string | null>(null);
+
+  // A new block appears only with the reloaded page, long after the request for it has ended.
   useEffect(() => {
-    if (!isAdmin) return;
-    let cancelled = false;
-    fetch("/api/block-definitions")
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Failed to load block types."))))
-      .then((body: { data: BlockDefinitionApiRow[] }) => {
-        if (!cancelled) setCustomDefinitions(body.data);
-      })
-      .catch(() => {
-        // Non-fatal: the picker's custom-type group just stays empty; every
-        // built-in type still works.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isAdmin]);
+    const element = jumpTo.current && document.getElementById(blockAnchor(jumpTo.current));
+    if (!element) return;
+    jumpTo.current = null;
+    element.scrollIntoView({ block: "center" });
+    element.focus({ preventScroll: true });
+  }, [blocks]);
 
-  const customDefinitionsById: Record<string, BlockDefinitionWithFields> = {};
-  for (const row of customDefinitions) {
-    customDefinitionsById[row.id] = toBlockDefinitionWithFields(row);
-  }
-  const mergedReferenceData: ReferenceData = {
-    ...referenceData,
-    blockDefinitionsById: { ...referenceData.blockDefinitionsById, ...customDefinitionsById },
-  };
+  const labelOf = (block: ClientBlock) =>
+    block.type === "custom" ? (references.definitions[block.blockDefinitionId ?? ""]?.name ?? "Own block") : BLOCK_TYPE_INFO[block.type].label;
 
-  async function saveBlockData(id: string, data: unknown) {
-    const previousBlock = blocks.find((block) => block.id === id);
-    const version = (saveVersions.current.get(id) ?? 0) + 1;
-    saveVersions.current.set(id, version);
-    setBlocks((prev) => prev.map((blk) => (blk.id === id ? { ...blk, data } : blk)));
-
-    const previousSave = saveChains.current.get(id) ?? Promise.resolve();
-    const save = previousSave.catch(() => undefined).then(async () => {
-      const res = await fetch(`/api/blocks/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ data }),
-      });
-      if (!res.ok) throw new Error(await parseError(res, "Failed to save block."));
-      const { data: saved } = (await res.json()) as { data: { renderedHtml?: string } };
-      if (saved.renderedHtml !== undefined) lastSuccessfulHtml.current.set(id, saved.renderedHtml);
-      if (saved.renderedHtml !== undefined && saveVersions.current.get(id) === version) {
-        setBlocks((prev) => prev.map((blk) => (blk.id === id ? { ...blk, renderedHtml: saved.renderedHtml } : blk)));
-      }
-    });
-    saveChains.current.set(id, save);
-
-    try {
-      await save;
-    } catch (error) {
-      if (saveVersions.current.get(id) === version && previousBlock) {
-        setBlocks((prev) =>
-          prev.map((blk) =>
-            blk.id === id
-              ? {
-                  ...blk,
-                  data: previousBlock.data,
-                  renderedHtml: lastSuccessfulHtml.current.get(id) ?? previousBlock.renderedHtml,
-                }
-              : blk,
-          ),
-        );
-      }
-      showError(error instanceof Error ? error.message : "Failed to save block.");
-      throw error;
-    } finally {
-      if (saveChains.current.get(id) === save) saveChains.current.delete(id);
-    }
-  }
-
-  async function moveBlock(id: string, direction: -1 | 1) {
-    const idx = sorted.findIndex((b) => b.id === id);
-    const swapIdx = idx + direction;
-    if (idx === -1 || swapIdx < 0 || swapIdx >= sorted.length) return;
-
-    const a = sorted[idx];
-    const b = sorted[swapIdx];
-    const previous = blocks;
-
-    setBlocks((prev) =>
-      prev.map((blk) => {
-        if (blk.id === a.id) return { ...blk, order: b.order };
-        if (blk.id === b.id) return { ...blk, order: a.order };
-        return blk;
-      }),
+  const saveData = (id: string, data: unknown, done?: string) =>
+    change(
+      (list) => list.map((block) => (block.id === id ? { ...block, data: typeof data === "function" ? data(block.data) : data } : block)),
+      async (list) => {
+        const changed = list.find((block) => block.id === id);
+        if (changed) await saveRevision(changed, (basedOn) => callApi<{ revision: string }>(`/api/blocks/${id}`, { method: "PUT", body: { data: changed.data, basedOn } }));
+      },
+      done,
     );
 
-    try {
-      const [resA, resB] = await Promise.all([
-        fetch(`/api/blocks/${a.id}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ order: b.order }),
-        }),
-        fetch(`/api/blocks/${b.id}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ order: a.order }),
-        }),
-      ]);
-      if (!resA.ok || !resB.ok) throw new Error("Failed to reorder blocks.");
-    } catch (error) {
-      setBlocks(previous);
-      showError(error instanceof Error ? error.message : "Failed to reorder blocks.");
-    }
+  const move = (id: string, direction: "up" | "down") =>
+    ignoreFailure(change((list) => moveInList(list, id, direction), () => callApi(`/api/blocks/${id}`, { method: "PUT", body: { move: direction } })));
+
+  /** Counted if there are several of a kind, or their buttons would all be called the same. */
+  const names = blocks.map((block) => {
+    const alike = blocks.filter((other) => labelOf(other) === labelOf(block));
+    return alike.length > 1 ? `${labelOf(block)} ${alike.indexOf(block) + 1}` : labelOf(block);
+  });
+
+  async function remove(block: ClientBlock, index: number) {
+    const label = names[index];
+    if (!(await confirm({ title: `Delete “${label}”?`, text: "Everything in this block disappears from the page. You can bring it back under Admin > Changes.", action: "Delete", danger: true }))) return;
+    const neighbor = blocks[index + 1] ?? blocks[index - 1];
+    ignoreFailure(change((list) => list.filter(({ id }) => id !== block.id), () => callApi(`/api/blocks/${block.id}`, { method: "DELETE" }), "Deleted"));
+    // The button that was pressed is gone with the block. Without a new place the focus would start at the top again.
+    if (neighbor) requestAnimationFrame(() => document.getElementById(blockAnchor(neighbor.id))?.focus({ preventScroll: true }));
   }
 
-  async function deleteBlock(id: string) {
-    if (typeof window !== "undefined" && !window.confirm("Delete this block?")) return;
-    const previous = blocks;
-    setBlocks((prev) => prev.filter((b) => b.id !== id));
-    try {
-      const res = await fetch(`/api/blocks/${id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error(await parseError(res, "Failed to delete block."));
-    } catch (error) {
-      setBlocks(previous);
-      showError(error instanceof Error ? error.message : "Failed to delete block.");
-    }
-  }
-
-  async function addBlock(type: (typeof ADDABLE_BLOCK_TYPES)[number]) {
-    setAdding(true);
-    const nextOrder = blocks.length ? Math.max(...blocks.map((b) => b.order)) + 1 : 0;
-    try {
-      const res = await fetch("/api/blocks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pageId, type, order: nextOrder, data: defaultBlockData[type] }),
-      });
-      if (!res.ok) throw new Error(await parseError(res, "Failed to add block."));
-      const { data } = (await res.json()) as { data: { id: string; order: number } };
-      setBlocks((prev) => [...prev, { id: data.id, type, order: data.order, data: defaultBlockData[type] }]);
-      setPickerOpen(false);
-    } catch (error) {
-      showError(error instanceof Error ? error.message : "Failed to add block.");
-    } finally {
-      setAdding(false);
-    }
-  }
-
-  async function addCustomBlock(definition: BlockDefinitionApiRow) {
-    setAdding(true);
-    const nextOrder = blocks.length ? Math.max(...blocks.map((b) => b.order)) + 1 : 0;
-    const data = defaultDataForFields(definition.fields);
-    try {
-      const res = await fetch("/api/blocks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pageId, type: "custom", blockDefinitionId: definition.id, order: nextOrder, data }),
-      });
-      if (!res.ok) throw new Error(await parseError(res, "Failed to add block."));
-      const { data: created } = (await res.json()) as {
-        data: { id: string; order: number; renderedHtml?: string };
-      };
-      setBlocks((prev) => [
-        ...prev,
-        {
-          id: created.id,
-          type: "custom",
-          order: created.order,
-          data,
-          blockDefinitionId: definition.id,
-          renderedHtml: created.renderedHtml,
-        },
-      ]);
-      setPickerOpen(false);
-    } catch (error) {
-      showError(error instanceof Error ? error.message : "Failed to add block.");
-    } finally {
-      setAdding(false);
-    }
+  async function add(block: NewBlock) {
+    const behind = addingBehind?.id;
+    const { id } = await send(callApi<{ id: string }>("/api/blocks", { method: "POST", body: { pageId, ...block, ...(behind ? { behind } : {}) } }));
+    jumpTo.current = id;
   }
 
   return (
     <div className="flex flex-col">
-      {sorted.map((block, i) => {
-        const Renderer = blockComponents[block.type];
-        const label =
-          block.type === "custom"
-            ? (mergedReferenceData.blockDefinitionsById?.[block.blockDefinitionId ?? ""]?.name ?? "Custom block")
-            : blockTypeLabels[block.type];
-        return (
-          <BlockShell
-            key={block.id}
-            label={label}
-            canMoveUp={i > 0}
-            canMoveDown={i < sorted.length - 1}
-            onMoveUp={() => moveBlock(block.id, -1)}
-            onMoveDown={() => moveBlock(block.id, 1)}
-            onDelete={() => deleteBlock(block.id)}
-          >
-            <Renderer block={block} referenceData={mergedReferenceData} onSaveData={(next) => saveBlockData(block.id, next)} />
-          </BlockShell>
-        );
-      })}
-
-      {showChrome && (
-        <div className="px-4 py-6 sm:px-6">
-          {pickerOpen ? (
-            <div className="flex max-w-2xl flex-wrap items-center gap-2 rounded-lg border border-dashed border-primary/60 bg-surface p-4">
-              {ADDABLE_BLOCK_TYPES.map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => addBlock(type)}
-                  disabled={adding}
-                  className="flex h-9 items-center justify-center rounded-md border border-border-strong px-3 text-sm font-medium text-foreground transition hover:border-primary hover:text-primary motion-safe:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {blockTypeLabels[type]}
-                </button>
-              ))}
-              {customDefinitions.length > 0 && (
-                <div className="flex basis-full flex-wrap items-center gap-2 border-t border-border pt-2">
-                  {customDefinitions.map((definition) => (
-                    <button
-                      key={definition.id}
-                      type="button"
-                      onClick={() => addCustomBlock(definition)}
-                      disabled={adding}
-                      className="flex h-9 items-center justify-center rounded-md border border-dashed border-border-strong px-3 text-sm font-medium text-foreground transition hover:border-primary hover:text-primary motion-safe:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {definition.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={() => setPickerOpen(false)}
-                disabled={adding}
-                className="flex h-9 items-center justify-center rounded-md px-3 text-sm font-medium text-muted transition hover:text-foreground"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <AddButton onClick={() => setPickerOpen(true)}>Add block</AddButton>
-          )}
+      {/* What doesn't stand on the page itself. Many look for it here, above all for the title of an article. */}
+      <div className="block-bar border-b-0">
+        <div className="wrap">
+          <strong>This page</strong>
+          <Link href={`/admin/pages?settings=${pageId}`} prefetch={false} className={`${buttonClass("secondary", "sm")} ml-auto`}>
+            Title, address and theme
+          </Link>
         </div>
-      )}
+      </div>
+      {blocks.map((block, index) => (
+        <BlockShell
+          key={block.id}
+          id={block.id}
+          label={names[index]}
+          index={index}
+          count={blocks.length}
+          onMove={(direction) => move(block.id, direction)}
+          onDelete={() => void remove(block, index)}
+          onAddBelow={() => setAddingBehind({ id: block.id })}
+        >
+          <BlockEditor block={block} references={references} onSaveData={(next, done) => saveData(block.id, next, done)} />
+        </BlockShell>
+      ))}
+      <div className="mt-16 border-t border-border-strong bg-surface-2">
+        <div className="wrap py-6">
+          <AddButton onClick={() => setAddingBehind({})}>Add block</AddButton>
+        </div>
+      </div>
+      {addingBehind && <BlockPicker onPick={add} onClose={() => setAddingBehind(null)} />}
     </div>
   );
 }
