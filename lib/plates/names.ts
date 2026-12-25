@@ -40,42 +40,42 @@ export type PlateName = (typeof PLATE_NAMES)[number];
 
 /** What each drawing shows, and the subjects it suits. */
 export const PLATE_INFO: Record<PlateName, { label: string; suits: string }> = {
-  tunneller: { label: "Wide tunnel", suits: "mining and digging" },
-  efficacy: { label: "Two hoes", suits: "farming, working a whole area at once" },
-  telekinesis: { label: "Flying drops", suits: "drops, picking things up" },
-  shield: { label: "Claimed land", suits: "claims, protection, building" },
-  sliders: { label: "Board with switches", suits: "menus, settings, permissions" },
+  tunneller: { label: "Narrow and wide tunnel", suits: "mining and digging" },
+  efficacy: { label: "Hoe and wheat field", suits: "farming, working a whole area at once" },
+  telekinesis: { label: "Diamonds flying over a ravine", suits: "drops, picking things up" },
+  shield: { label: "House behind a fence", suits: "claims, protection, building" },
+  sliders: { label: "Levers and lamps", suits: "menus, settings, permissions" },
   hammer: { label: "Whack an Andrew", suits: "minigames" },
-  target: { label: "Archery target", suits: "fighting, weapons, armor" },
-  help: { label: "Open book", suits: "help, commands, guides" },
-  travel: { label: "Two doors", suits: "homes, warps, teleporting" },
-  gems: { label: "Pick with gems", suits: "enchanting, gems, upgrades" },
-  market: { label: "Market stall", suits: "money, shops, trading" },
-  ranks: { label: "Steps with a flag", suits: "ranks, levels, progress" },
-  quarry: { label: "Gate to a quarry", suits: "the resource world, gathering" },
-  chat: { label: "Two speech bubbles", suits: "chat, messages, names, Discord" },
-  storage: { label: "Shelf and open chest", suits: "storage, item filters" },
-  kitchen: { label: "Pot over a fire", suits: "food and cooking" },
-  potions: { label: "Shelf of bottles", suits: "potions and effects" },
-  island: { label: "Floating island", suits: "Skyblock" },
+  target: { label: "Target blocks and a skeleton", suits: "fighting, weapons, armor" },
+  help: { label: "Lectern and bookshelves", suits: "help, commands, guides" },
+  travel: { label: "Nether portal", suits: "homes, warps, teleporting" },
+  gems: { label: "Enchanting table", suits: "enchanting, gems, upgrades" },
+  market: { label: "Village stall", suits: "money, shops, trading" },
+  ranks: { label: "Steps of copper to diamond", suits: "ranks, levels, progress" },
+  quarry: { label: "Quarry with rails", suits: "the resource world, gathering" },
+  chat: { label: "Players around a campfire", suits: "chat, messages, names, Discord" },
+  storage: { label: "Barrels and an open chest", suits: "storage, item filters" },
+  kitchen: { label: "Campfire and furnaces", suits: "food and cooking" },
+  potions: { label: "Brewing stands and experience orbs", suits: "potions and effects" },
+  island: { label: "Skyblock island", suits: "Skyblock" },
   creatures: { label: "Animal pen", suits: "animals, mobs, catching" },
-  casino: { label: "Roulette wheel", suits: "lottery, roulette, cards" },
-  workshop: { label: "Workshop", suits: "tools, crafting, recipes" },
-  moon: { label: "Moon being painted", suits: "world events, time, weather" },
-  quest: { label: "Treasure hunt", suits: "tasks, hunts, rewards" },
-  crate: { label: "Mystery crate", suits: "random finds, collections" },
-  spawn: { label: "Signpost", suits: "getting started, links to other pages" },
-  camp: { label: "Camp", suits: "overview pages" },
-  board: { label: "Notice board", suits: "rules, announcements" },
-  mailbox: { label: "Mailbox", suits: "news, sending things" },
-  border: { label: "Tunnel under a claim", suits: "what is not allowed" },
+  casino: { label: "Roulette board", suits: "lottery, roulette, cards" },
+  workshop: { label: "Anvil and tools", suits: "tools, crafting, recipes" },
+  moon: { label: "Zombie at full moon", suits: "world events, time, weather" },
+  quest: { label: "Buried treasure", suits: "tasks, hunts, rewards" },
+  crate: { label: "Blocks to collect", suits: "random finds, collections" },
+  spawn: { label: "Bell and signs", suits: "getting started, links to other pages" },
+  camp: { label: "Tree, bed and campfire", suits: "overview pages" },
+  board: { label: "Wall of signs and a villager", suits: "rules, announcements" },
+  mailbox: { label: "Minecart with a chest", suits: "news, sending things" },
+  border: { label: "Tunnel under a fence", suits: "what is not allowed" },
 };
 
 export function isPlateName(name: string): name is PlateName {
   return (PLATE_NAMES as readonly string[]).includes(name);
 }
 
-/** The drawing a row asks for, or the open book if there is none of that name anymore. */
+/** The drawing a row asks for, or the lectern if there is none of that name anymore. */
 export function plateFor(stored: string): PlateName {
   return isPlateName(stored) ? stored : "help";
 }

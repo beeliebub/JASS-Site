@@ -1,7 +1,6 @@
 /*
- * The drawings (components/plates). Lines are measured in pixels of the
- * screen, not of the drawing, so all of them look as if they were made with
- * the same pens. The inks (--i-…) are in themes.css.
+ * The drawings (components/plates). Their colors, the inks (--i-…), are in
+ * themes.css.
  */
 .plate-frame {
   position: relative;
@@ -15,194 +14,9 @@
   overflow: visible;
 }
 
-.plate path,
-.strata path {
-  vector-effect: non-scaling-stroke;
-}
-
-/* The whole shape, below the inks: no paper shines through the seams. */
+/* The whole shape in one color below the inks: no page shines through the seams. */
 .plate .pb {
   fill: var(--i-shade);
-}
-
-/* :where counts for nothing, so every rule for a single pen below wins against this one. */
-:is(.plate, .strata) :where(.pl path, .pg path, .mt, .md, .ms, .mw, .ml) {
-  fill: none;
-  stroke: var(--i-line);
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-/* Pens: around things, where one thing stands in front of another, folds, edges in the light, joints. */
-:is(.plate, .strata) .pl {
-  .pa {
-    stroke-width: 2.2px;
-  }
-
-  .po {
-    stroke-width: 1.6px;
-  }
-
-  .pc {
-    stroke-width: 1px;
-  }
-
-  .pe {
-    stroke: var(--i-light);
-    stroke-width: 1px;
-    opacity: 0.85;
-  }
-
-  .pj {
-    stroke-width: 0.7px;
-    opacity: 0.5;
-  }
-}
-
-/* Marks: tufts, pebbles, dashes in slate, leaves, lines along a shore. */
-:is(.plate, .strata) {
-  .mt {
-    stroke-width: 1px;
-    opacity: 0.8;
-  }
-
-  .md {
-    stroke-width: 1.6px;
-    opacity: 0.5;
-  }
-
-  .ms {
-    stroke-width: 1px;
-    opacity: 0.55;
-  }
-
-  .ml {
-    stroke-width: 1px;
-    opacity: 0.6;
-  }
-
-  .mw {
-    stroke: var(--i-light);
-    stroke-width: 1px;
-    opacity: 0.85;
-  }
-}
-
-/* Hatching belongs to a pattern and grows with it. */
-.plate path.mh {
-  stroke: var(--i-hatch);
-  vector-effect: none;
-}
-
-/* Blocks that are only penciled in. */
-.plate .pg path {
-  stroke-width: 1.3px;
-  stroke-dasharray: 4 4;
-  opacity: 0.75;
-}
-
-/*
- * Thinner pens, for drawings of about 200 pixels. With the usual ones there is
- * more line than ink at that size, and at night all of it is white.
- */
-.plate-frame--small {
-  .pl .pa {
-    stroke-width: 1.6px;
-  }
-
-  .pl .po,
-  .md {
-    stroke-width: 1.15px;
-  }
-
-  .pg path {
-    stroke-width: 0.95px;
-  }
-
-  .pl :is(.pc, .pe),
-  :is(.mt, .ms, .ml, .mw) {
-    stroke-width: 0.7px;
-  }
-
-  .pl .pj {
-    stroke-width: 0.5px;
-  }
-}
-
-/* On the darkest cover a black outline would vanish, so it is white there. */
-.tone-neutral .cover__plate .pa {
-  stroke: color-mix(in oklab, var(--background) var(--day), var(--i-line));
-}
-
-/* --- Words at the edge --- */
-
-/* The drawing gets its width from outside then, so this must not be used where the content sets the width. */
-.plate-frame--marks {
-  container-type: inline-size;
-}
-
-.plate-lines {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  pointer-events: none;
-
-  path {
-    fill: none;
-    stroke-linejoin: round;
-    vector-effect: non-scaling-stroke;
-  }
-}
-
-/* A line crosses dark and light parts, so it gets a border in the color of the page. */
-.plate-lines__case {
-  stroke: var(--background);
-  stroke-width: 5px;
-}
-
-.plate-lines__line {
-  stroke: var(--line);
-  stroke-width: 1.5px;
-}
-
-.plate-words {
-  position: absolute;
-  bottom: calc(100% - var(--y));
-  padding-bottom: 0.25rem;
-  font-size: clamp(0.8125rem, 4cqi, 0.9375rem);
-  font-weight: 580;
-  line-height: 1.2;
-  text-wrap: balance;
-}
-
-.plate-words--left {
-  left: 0;
-}
-
-.plate-words--right {
-  right: 0;
-  text-align: right;
-}
-
-.plate-point {
-  position: absolute;
-  left: var(--x);
-  top: var(--y);
-  width: 0.4375rem;
-  height: 0.4375rem;
-  margin: -0.21875rem;
-  background: var(--line);
-  box-shadow: 0 0 0 1.5px var(--background);
-}
-
-@container (width < 18.75rem) {
-  .plate-lines,
-  .plate-words,
-  .plate-point {
-    display: none;
-  }
 }
 
 /* --- Numbers in the landscape --- */
@@ -289,17 +103,6 @@
   position: relative;
   display: block;
   background: linear-gradient(var(--foot) 0 0) 0 100% / 100% 90px no-repeat;
-
-  .pl .pa {
-    stroke-width: 1.6px;
-  }
-
-  .rock {
-    fill: none;
-    stroke: var(--foot-ink);
-    stroke-width: 1.5px;
-    opacity: 0.3;
-  }
 }
 
 .ending {
@@ -309,18 +112,13 @@
 /* The turf covers the feet: whoever waves stands behind its crest. */
 .ending__goodbye {
   width: min(20rem, 100%);
-  margin: 0 0 -1.75rem auto;
-
-  .pl .pa {
-    stroke-width: 1.8px;
-  }
+  margin: 0 0 -0.6rem auto;
 }
 
-/* Without their own colors the drawings would be empty outlines. */
+/* Without their own colors the drawings would be empty. */
 @media (forced-colors: active) {
   .plate,
-  .strata,
-  .plate-point {
+  .strata {
     forced-color-adjust: none;
   }
 }

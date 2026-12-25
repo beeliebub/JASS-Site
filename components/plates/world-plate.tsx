@@ -1,4 +1,3 @@
-import { useId } from "react";
 import { PanelAwareLink } from "@/components/panel-aware-link";
 import { drawPlate, WORLD_PLACES, type PlateName } from "@/lib/plates";
 import { PlateDrawing, placeStyle } from "./plate";
@@ -14,7 +13,7 @@ export type WorldNumber = number | { number: number; href: string };
  * the line in the key has `data-plate-key` with the same name.
  */
 export function WorldPlate({ numbers = {}, title, className = "" }: { numbers?: Partial<Record<PlateName, WorldNumber>>; title?: string; className?: string }) {
-  const drawing = drawPlate("world", { id: `${useId()}world` });
+  const drawing = drawPlate("world");
   return (
     <span className={`plate-frame ${className}`}>
       <PlateDrawing drawing={drawing} title={title} />

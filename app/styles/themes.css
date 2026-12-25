@@ -142,64 +142,34 @@
   --foot: color-mix(in oklab, var(--foreground) var(--day), color-mix(in oklab, var(--background) 72%, black));
   --foot-ink: color-mix(in oklab, var(--background) var(--day), var(--foreground));
 
-  /* The inks of the drawings. Their hue comes from the theme, their lightness does not, so every theme gets a drawing with full contrast. */
-  --meadow: var(--primary);
-  --i-line: color-mix(in oklab, var(--foreground) var(--day), color-mix(in oklab, var(--foreground) 88%, var(--background)));
+  /* The inks of the drawings, by day and at night. They don't follow the colors of the theme: gold stays gold, and grass stays grass. */
   --i-light: color-mix(in oklab, #fff var(--day), color-mix(in oklab, var(--foreground) 80%, var(--primary)));
-  --i-shade: color-mix(in oklab, color-mix(in oklab, var(--foreground) 92%, var(--info)) var(--day), color-mix(in oklab, var(--background) 60%, black));
-  --i-hatch: color-mix(in oklab, color-mix(in srgb, var(--foreground) 46%, transparent) var(--day), color-mix(in srgb, var(--background) 62%, transparent));
-  --i-grass: color-mix(in oklab, oklch(from var(--meadow) 0.765 clamp(0.05, c + 0.05, 0.15) calc(h - 18)) var(--day), oklch(from var(--meadow) 0.56 clamp(0.05, c, 0.105) h));
-  --i-leaf: color-mix(in oklab, oklch(from var(--meadow) 0.6 clamp(0.05, c + 0.02, 0.13) h) var(--day), oklch(from var(--meadow) 0.46 clamp(0.04, c, 0.09) h));
-  --i-pine: color-mix(in oklab, oklch(from var(--meadow) 0.47 clamp(0.04, c, 0.1) calc(h + 6)) var(--day), oklch(from var(--meadow) 0.38 clamp(0.04, c, 0.075) calc(h + 6)));
-  --i-water: color-mix(in oklab, oklch(from var(--info) 0.69 clamp(0.06, c, 0.13) h) var(--day), oklch(from var(--info) 0.53 clamp(0.05, c, 0.11) h));
+  --i-shade: color-mix(in oklab, #1f2a24 var(--day), #091210);
+  --i-grass: color-mix(in oklab, #82c866 var(--day), #3d8656);
+  --i-leaf: color-mix(in oklab, #4c9a48 var(--day), #2c693c);
+  --i-pine: color-mix(in oklab, #2f6b4a var(--day), #1b5038);
+  --i-water: color-mix(in oklab, #4f93e2 var(--day), #2e6fa0);
+  --i-lava: color-mix(in oklab, #f5761f var(--day), #ee7f22);
   --i-soil: color-mix(in oklab, #a97151 var(--day), #6d4934);
+  --i-sand: color-mix(in oklab, #ecd9a4 var(--day), #b8a273);
+  --i-path: color-mix(in oklab, #c9a56a var(--day), #8d7347);
+  --i-snow: color-mix(in oklab, #ffffff var(--day), #d4dacc);
+  --i-stone: color-mix(in oklab, #c4c8c2 var(--day), #677974);
+  --i-slate: color-mix(in oklab, #868c86 var(--day), #3e524d);
+  --i-ore: color-mix(in oklab, #ee9a1e var(--day), #db932e);
   --i-wood: color-mix(in oklab, #9a5d39 var(--day), #835339);
-  --i-stone: color-mix(in oklab, oklch(from var(--foreground) 0.86 0.012 h) var(--day), oklch(from var(--surface-2) 0.56 0.022 h));
-  --i-slate: color-mix(in oklab, oklch(from var(--foreground) 0.65 0.016 h) var(--day), oklch(from var(--surface-2) 0.42 0.026 h));
-  --i-sand: color-mix(in oklab, #fcd6b6 var(--day), #b59071);
-  --i-straw: var(--accent);
-  --i-claim: var(--accent);
-  --i-roof: color-mix(in oklab, oklch(from var(--danger) 0.6 clamp(0.08, c, 0.17) h) var(--day), oklch(from var(--danger) 0.53 clamp(0.07, c, 0.13) h));
-  --i-red: color-mix(in oklab, oklch(from var(--danger) 0.6 clamp(0.1, c, 0.19) h) var(--day), oklch(from var(--danger) 0.63 clamp(0.1, c, 0.17) h));
-  --i-wall: color-mix(in oklab, oklch(from var(--accent) 0.95 0.025 h) var(--day), oklch(from var(--accent) 0.72 0.03 h));
-  --i-cloth: color-mix(in oklab, oklch(from var(--foreground) 0.8 0.02 h) var(--day), oklch(from var(--foreground) 0.72 0.02 h));
-  --i-skin: color-mix(in oklab, oklch(0.72 0.075 55) var(--day), oklch(0.66 0.065 55));
-  --i-ore: color-mix(in oklab, oklch(from var(--accent) 0.76 0.16 calc(h - 14)) var(--day), oklch(from var(--accent) 0.72 0.14 calc(h - 14)));
-  --i-lava: color-mix(in oklab, oklch(0.71 0.19 48) var(--day), oklch(0.74 0.18 55));
-  --i-glass: color-mix(in oklab, oklch(from var(--info) 0.8 0.05 h) var(--day), var(--accent));
-  --i-paper: color-mix(in oklab, #fff var(--day), oklch(from var(--foreground) 0.9 0.015 h));
-  --i-white: color-mix(in oklab, #fff var(--day), oklch(from var(--foreground) 0.93 0.01 h));
-  --i-dark: color-mix(in oklab, oklch(from var(--foreground) 0.3 0.02 h) var(--day), oklch(from var(--background) 0.2 0.02 h));
-  --i-iron: color-mix(in oklab, oklch(from var(--foreground) 0.78 0.01 h) var(--day), oklch(from var(--foreground) 0.8 0.01 h));
-  --i-snow: color-mix(in oklab, #fff var(--day), oklch(from var(--foreground) 0.88 0.02 h));
-  --i-path: color-mix(in oklab, #eec9ab var(--day), #99795f);
-}
-
-/* A blue main color would turn the meadow into a second lake. */
-[data-theme="deepslate"] {
-  --meadow: #81d6b4;
-}
-
-/* Many browsers from 2023 can mix two colors but not derive one from another. They print every theme with these inks. */
-@supports not (color: oklch(from red 0.7 clamp(0.05, c + 0.05, 0.15) calc(h - 18))) {
-  :root,
-  [data-theme] {
-    --i-grass: color-mix(in oklab, #82c866 var(--day), #3d8656);
-    --i-leaf: color-mix(in oklab, #379560 var(--day), #2a663f);
-    --i-pine: color-mix(in oklab, #0d6c48 var(--day), #154e33);
-    --i-water: color-mix(in oklab, #5da0e3 var(--day), #2e729e);
-    --i-stone: color-mix(in oklab, #ced3cb var(--day), #677974);
-    --i-slate: color-mix(in oklab, #8b9188 var(--day), #3e524d);
-    --i-roof: color-mix(in oklab, #d24f3a var(--day), #aa4a3b);
-    --i-red: color-mix(in oklab, #d64a34 var(--day), #d26250);
-    --i-wall: color-mix(in oklab, #f7eddc var(--day), #ada490);
-    --i-cloth: color-mix(in oklab, #b9c1b4 var(--day), #a1a79a);
-    --i-ore: color-mix(in oklab, #f19c18 var(--day), #db932e);
-    --i-glass: color-mix(in oklab, #a6c1dd var(--day), #ffc432);
-    --i-paper: color-mix(in oklab, #ffffff var(--day), #dbe0d6);
-    --i-white: color-mix(in oklab, #ffffff var(--day), #e6e9e2);
-    --i-dark: color-mix(in oklab, #2a3026 var(--day), #0b1916);
-    --i-iron: color-mix(in oklab, #b5b9b2 var(--day), #bcbfb8);
-    --i-snow: color-mix(in oklab, #ffffff var(--day), #d4dacc);
-  }
+  --i-plank: color-mix(in oklab, #cfa971 var(--day), #a8844f);
+  --i-straw: color-mix(in oklab, #f7c531 var(--day), #eebb36);
+  --i-glass: color-mix(in oklab, #b4d3ea var(--day), #ffc432);
+  --i-iron: color-mix(in oklab, #c3c7c1 var(--day), #bcbfb8);
+  --i-cloth: color-mix(in oklab, #b9c1b4 var(--day), #a1a79a);
+  --i-skin: color-mix(in oklab, #c98f6b var(--day), #b98463);
+  --i-red: color-mix(in oklab, #d64a34 var(--day), #d26250);
+  --i-paper: color-mix(in oklab, #ffffff var(--day), #dbe0d6);
+  --i-white: color-mix(in oklab, #ffffff var(--day), #e6e9e2);
+  --i-dark: color-mix(in oklab, #2a3026 var(--day), #0b1916);
+  --i-diamond: color-mix(in oklab, #66d9d2 var(--day), #48b8b2);
+  --i-purple: color-mix(in oklab, #a77fe0 var(--day), #9068cc);
+  --i-obsidian: color-mix(in oklab, #43345f var(--day), #392c55);
+  --i-pink: color-mix(in oklab, #f2aaa4 var(--day), #d48a86);
 }

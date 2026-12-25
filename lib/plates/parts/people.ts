@@ -1,144 +1,128 @@
-import type { Ink } from "../inks";
+import type { Material } from "../inks";
 import type { Model, Paint } from "../voxel";
 
-/** The way somebody or something looks: "x" is to the lower right, "z" to the lower left. */
-export type Facing = "x" | "z";
+/** The way somebody or something looks: "x" is to the lower right, "z" to the lower left, the other two are away. */
+export type Facing = "x" | "z" | "-x" | "-z";
 
 /**
- * Returns a way to fill boxes measured from a figure: across it, up, and forward in the direction it looks. So a part
- * is written once and can stand either way.
+ * Returns a way to fill boxes measured from the middle of a figure: across it, up, and forward in the direction it
+ * looks. So a part is written once and can stand any way. The side with the higher numbers across is nearer to the viewer.
  */
 export function facing(model: Model, x: number, y: number, z: number, to: Facing) {
-  return (across: number, up: number, forward: number, width: number, height: number, depth: number, paint: Paint) =>
-    to === "x"
-      ? model.box(x + forward, y + up, z + across, depth, height, width, paint)
-      : model.box(x + across, y + up, z + forward, width, height, depth, paint);
+  return (across: number, up: number, forward: number, width: number, height: number, depth: number, paint: Paint) => {
+    const ahead = to === "x" || to === "z" ? forward : -forward - depth;
+    return to === "x" || to === "-x"
+      ? model.box(x + ahead, y + up, z + across, depth, height, width, paint)
+      : model.box(x + across, y + up, z + ahead, width, height, depth, paint);
+  };
 }
 
-type Box = ReturnType<typeof facing>;
+export type Box = ReturnType<typeof facing>;
 
-/** What the arms do. "hold" and "raise" leave the tool in the right hand, in front of the body or above the head. */
-export type Arms = "down" | "up" | "out" | "hold" | "raise" | "wave";
-export type Tool = "pick" | "hammer" | "sword";
+/** What the arms do. With a tool, the arm nearer to the viewer holds it. */
+export type Arms = "down" | "up" | "out" | "both";
+export type Tool = "pick" | "sword" | "hoe" | "shovel" | "bow" | "rod";
 
-type ArmPose = "down" | "up" | "out" | "wave";
-const POSES: Record<Arms, readonly [left: ArmPose, right: ArmPose]> = {
-  down: ["down", "down"],
-  up: ["up", "up"],
-  out: ["out", "out"],
-  hold: ["down", "out"],
-  raise: ["down", "up"],
-  wave: ["down", "wave"],
-};
-
-export type WardenLook = {
+export type PlayerLook = {
   to?: Facing;
   arms?: Arms;
   tool?: Tool;
-  pack?: boolean;
-  shirt?: Ink;
-  legs?: Ink;
-  /** The flat hat makes the warden. Somebody without a hat is a visitor. */
-  hat?: Ink | null;
-  /** Stands in a hole or behind something: only half of the legs is drawn. */
-  low?: boolean;
-  /** Sits: `y` is the top of the seat, and the lower legs hang down in front of it. */
+  /** What the tool is made of. */
+  metal?: Material;
+  shirt?: Material;
+  legs?: Material;
+  hair?: Material;
+  skin?: Material;
+  /** Sits: `y` is the top of the seat. */
   sits?: boolean;
+  walks?: boolean;
 };
 
-/** The warden: two blocks tall and a flat hat. One stands in every drawing, so that its size can be judged. */
-export function warden(model: Model, x: number, y: number, z: number, look: WardenLook = {}): void {
-  const { to = "z", arms = "down", tool, pack = false, shirt = "cloth", legs = "pine", hat = "straw", low = false, sits = false } = look;
+/** A player with the measurements of the game: two blocks tall, the head as wide as the body. `x` and `z` are the middle. */
+export function player(model: Model, x: number, y: number, z: number, look: PlayerLook = {}): void {
+  const { to = "z", arms = "down", tool, metal = "iron", shirt = "water", legs = "water.38", hair = "wood.45", skin = "skin", sits = false, walks = false } = look;
   const box = facing(model, x, y, z, to);
-  const hip = sits ? 1 : low ? 2 : 4;
-  for (const leg of [1, 3]) {
+  const hip = sits ? 0 : 6;
+  for (const [across, stride] of [[-2, 1], [0, -1]] as const) {
     if (sits) {
-      box(leg, 0, 2, 1, 2, 3, legs);
-      box(leg, -3, 4, 1, 3, 1, legs);
-    } else {
-      box(leg, 0, 0, 1, hip, 2, legs);
+      box(across, 0, -1, 2, 2, 5, legs);
+      box(across, 0, 4, 2, 2, 1, "slate.20");
+      continue;
     }
+    const lean = walks ? stride : 0;
+    box(across, 3, -1, 2, 3, 2, legs);
+    box(across, 1, -1 + lean, 2, 2, 2, legs);
+    box(across, 0, -1 + lean, 2, 1, 2, "slate.20");
   }
-  box(1, hip - 1, 0, 3, 1, 2, legs);
-  box(1, hip, 0, 3, 4, 2, shirt);
-  box(1, hip + 4, 0, 3, 2, 2, "skin");
-  if (hat) {
-    box(0, hip + 6, -1, 5, 1, 4, hat);
-    box(1, hip + 7, 0, 3, 1, 2, `${hat}.14`);
-    box(1, hip + 8, 0, 3, 1, 2, hat);
-  } else {
-    box(1, hip + 6, 0, 3, 1, 2, "dark");
-  }
-  if (pack) box(1, hip + 1, -1, 3, 3, 1, "wood");
-
-  const [left, right] = POSES[arms];
-  arm(box, 0, hip, left, shirt);
-  arm(box, 4, hip, right, shirt);
-  if (tool) holdTool(box, hip, tool, right === "up");
+  box(-2, hip, -1, 4, 6, 2, shirt);
+  head(box, hip + 6, skin, hair);
+  arm(box, -4, hip, arms === "both" ? "out" : "down", shirt, skin);
+  arm(box, 2, hip, arms === "both" ? "out" : arms, shirt, skin);
+  if (tool) holdTool(box, tool, metal, arms === "up" ? { across: 5, up: hip + 10, forward: 0 } : { across: 3, up: hip + 2, forward: 5 });
 }
 
-function arm(box: Box, across: 0 | 4, hip: number, pose: ArmPose, shirt: Ink): void {
+function head(box: Box, up: number, skin: Material, hair: Material): void {
+  box(-2, up, -2, 4, 4, 4, skin);
+  box(-2, up + 1, -2, 4, 3, 2, hair);
+  box(-2, up + 3, -2, 4, 1, 4, hair);
+  for (const eye of [-2, 1]) box(eye, up + 2, 1, 1, 1, 1, "dark");
+}
+
+function arm(box: Box, across: number, hip: number, pose: Exclude<Arms, "both">, shirt: Material, skin: Material): void {
   switch (pose) {
     case "down":
-      box(across, hip + 1, 0, 1, 3, 2, shirt);
-      box(across, hip, 0, 1, 1, 2, "skin");
+      box(across, hip + 3, -1, 2, 3, 2, shirt);
+      box(across, hip, -1, 2, 3, 2, skin);
       break;
     case "up":
-      box(across, hip + 3, 0, 1, 4, 2, shirt);
-      box(across, hip + 7, 0, 1, 1, 2, "skin");
+      // A little outward, so that the arm doesn't cover the face.
+      box(across, hip + 4, -1, 2, 3, 2, shirt);
+      box(across + 1, hip + 6, -1, 2, 2, 2, shirt);
+      box(across + 2, hip + 8, -1, 2, 4, 2, skin);
       break;
     case "out":
-      box(across, hip + 2, 0, 1, 2, 5, shirt);
-      box(across, hip + 2, 5, 1, 2, 1, "skin");
+      box(across, hip + 4, -1, 2, 2, 3, shirt);
+      box(across, hip + 4, 2, 2, 2, 3, skin);
       break;
-    case "wave": {
-      // Well out from under the hat first, then up. Otherwise the brim hides the hand.
-      const outward = across === 0 ? -1 : 1;
-      box(across, hip + 1, 0, 1, 3, 2, shirt);
-      box(outward < 0 ? across - 3 : across + 1, hip + 2, 0, 3, 2, 2, shirt);
-      box(across + outward * 4, hip + 2, 0, 1, 7, 2, shirt);
-      box(across + outward * 4, hip + 9, 0, 1, 2, 2, "skin");
-      break;
-    }
   }
 }
 
-function holdTool(box: Box, hip: number, tool: Tool, raised: boolean): void {
+/** The tools as flat as in the game, upright in the hand. `up` is the lower end of the handle. */
+function holdTool(box: Box, tool: Tool, metal: Material, { across, up, forward }: { across: number; up: number; forward: number }): void {
+  const part = (rise: number, ahead: number, height: number, depth: number, paint: Paint) => box(across, up + rise, forward + ahead, 1, height, depth, paint);
   switch (tool) {
-    case "pick": {
-      const forward = raised ? 0 : 5;
-      const foot = raised ? hip + 5 : hip - 1;
-      box(4, foot, forward, 1, 8, 1, "wood");
-      box(4, foot + 7, forward - 3, 1, 1, 7, "iron");
-      box(4, foot + 6, forward - 3, 1, 1, 1, "iron");
-      box(4, foot + 6, forward + 3, 1, 1, 1, "iron");
+    case "pick":
+      part(0, 0, 8, 1, "wood");
+      part(7, -3, 1, 7, metal);
+      part(8, -2, 1, 5, metal);
+      part(5, -4, 2, 1, metal);
+      part(5, 4, 2, 1, metal);
       break;
-    }
-    case "hammer":
-      box(4, hip + 6, 0, 1, 7, 1, "wood");
-      box(3, hip + 12, -2, 3, 3, 5, "red");
-      box(3, hip + 12, -2, 3, 3, 1, "iron");
-      box(3, hip + 12, 2, 3, 3, 1, "iron");
+    case "hoe":
+      part(0, 0, 9, 1, "wood");
+      part(8, 0, 1, 4, metal);
+      part(7, 3, 1, 1, metal);
+      break;
+    case "shovel":
+      part(0, 0, 7, 1, "wood");
+      part(7, -1, 3, 3, metal);
       break;
     case "sword":
-      box(4, hip + 1, 5, 1, 1, 1, "wood");
-      box(4, hip + 2, 5, 1, 1, 1, "straw");
-      box(4, hip + 3, 5, 1, 7, 1, "iron");
+      part(0, 0, 2, 1, "wood");
+      part(2, -1, 1, 3, "slate.30");
+      part(3, 0, 7, 1, metal);
+      break;
+    case "bow":
+      part(-3, 0, 2, 1, "wood");
+      part(-1, 1, 2, 1, "wood");
+      part(1, 2, 3, 1, "wood");
+      part(4, 1, 2, 1, "wood");
+      part(6, 0, 2, 1, "wood");
+      part(-2, -1, 9, 1, "white");
+      break;
+    case "rod":
+      for (let i = 0; i < 8; i++) part(1 + i, i, 2, 1, "wood");
+      part(-6, 8, 14, 1, "white");
       break;
   }
-}
-
-/** Looking away along x, with the pack toward the viewer. */
-export function wardenFromBehind(model: Model, x: number, y: number, z: number): void {
-  const box = facing(model, x, y, z, "x");
-  box(1, 0, 0, 1, 4, 2, "pine");
-  box(3, 0, 0, 1, 4, 2, "pine");
-  box(1, 3, 0, 3, 5, 2, "cloth");
-  box(0, 5, 0, 1, 3, 2, "cloth");
-  box(4, 5, 0, 1, 3, 2, "cloth");
-  box(1, 4, 2, 3, 4, 2, "wood");
-  box(1, 8, 2, 3, 1, 2, "wood.14");
-  box(1, 8, 0, 3, 2, 2, "skin");
-  box(0, 10, -1, 5, 1, 4, "straw");
-  box(1, 11, 0, 3, 2, 2, "straw");
 }

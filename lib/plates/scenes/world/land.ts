@@ -1,4 +1,5 @@
-import { ground, oak, pine } from "../../parts/land";
+import { fence, planks } from "../../parts/blocks";
+import { ground, spruce } from "../../parts/land";
 import { B, hash, type Model } from "../../voxel";
 
 /** The size of the land in blocks, and the height of its flat part. */
@@ -75,34 +76,27 @@ function bareRock(model: Model, x: number, z: number, height: number, snow: bool
 
 function water(model: Model, x: number, z: number, depth: number): void {
   model.blocks(x, LEVEL - depth, z, 1, depth, 1, null);
-  model.box(x * B, (LEVEL - depth) * B, z * B, B, depth * B - 2, B, "water");
+  model.box(x * B, (LEVEL - depth) * B, z * B, B, depth * B - 1, B, "water");
   model.blocks(x, LEVEL - depth - 1, z, 1, 1, 1, "sand");
 }
 
 export function pathsAndBridge(model: Model): void {
-  const path = (fromX: number, fromZ: number, toX: number, toZ: number) =>
-    model.box(Math.min(fromX, toX), TURF - 1, Math.min(fromZ, toZ), Math.abs(toX - fromX) + 5, 1, Math.abs(toZ - fromZ) + 5, "path");
-  path(14 * B, 29 * B + 1, 14 * B, 17 * B);
-  path(14 * B, 17 * B, 22 * B, 17 * B);
-  path(22 * B, 17 * B, 22 * B, 11 * B + 2);
-  path(14 * B, 23 * B, 20 * B, 23 * B);
-  path(3 * B, 16 * B, 14 * B, 16 * B);
-  model.box(7 * B - 2, TURF - 1, 16 * B - 1, 10, 2, 7, "wood.-8");
-  for (const side of [-1, 5]) {
-    model.box(7 * B - 2, TURF + 3, 16 * B + side, 10, 1, 1, "wood");
-    model.box(7 * B - 2, TURF, 16 * B + side, 1, 4, 1, "wood");
-    model.box(8 * B + 1, TURF, 16 * B + side, 1, 4, 1, "wood");
-  }
+  const path = (x: number, z: number, width: number, depth: number) => model.box(x * B, TURF - 1, z * B, width * B, 1, depth * B, "path");
+  path(14, 20, 1, 10);
+  path(18, 17, 5, 1);
+  path(22, 11, 1, 6);
+  path(15, 23, 2, 1);
+  path(3, 16, 10, 1);
+  model.box(6 * B, TURF - 1, 16 * B, 3 * B, 2, B, planks);
+  fence(model, 6 * B, TURF, 15 * B, "x", 3);
+  fence(model, 6 * B, TURF, 17 * B, "x", 3);
 }
 
-/** Position in blocks, tiers, radius. */
-const PINES = [
-  [1, 10, 5, 6], [0, 13, 4, 5], [0, 19, 4, 5], [12, 12, 4, 5], [13, 10, 4, 5], [15, 11, 3, 4], [2, 8, 4, 5], [14, 1, 5, 6],
-  [12, 3, 4, 5], [15, 4, 3, 4], [10, 1, 4, 5], [5, 11, 4, 5], [0, 5, 4, 5], [9, 12, 3, 4],
+/** Position in blocks, and the size. */
+const SPRUCE_TREES = [
+  [1, 9, "tall"], [14, 10, "small"], [14, 2, "tall"], [11, 2, "middle"], [15, 6, "small"], [1, 20, "small"], [2, 1, "small"],
 ] as const;
 
 export function trees(model: Model, heights: Heights): void {
-  for (const [x, z, tiers, radius] of PINES) pine(model, x * B + 3, heights[x][z] * B, z * B + 3, { tiers, radius, trunk: 3 });
-  oak(model, 14 * B, TURF, 7 * B + 3, { radius: 6, trunk: 6, crown: 7 });
-  oak(model, 28 * B + 4, TURF, 21 * B, { radius: 5, trunk: 4, crown: 5 });
+  for (const [x, z, size] of SPRUCE_TREES) spruce(model, x, heights[x][z] * B, z, size);
 }

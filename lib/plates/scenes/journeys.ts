@@ -1,146 +1,104 @@
-import type { Ink } from "../inks";
-import { chest } from "../parts/built";
-import { backHalf, door, frontHalf } from "../parts/doors";
-import { floatingLand, LAND, meadow, oak, pine, slab } from "../parts/land";
-import { warden } from "../parts/people";
-import { disc, gem, goose, heap, ladder } from "../parts/things";
-import { scene } from "../scene";
+import type { Material } from "../inks";
+import { bed, cactus, chest, cobble, melon, netherPortal, ore, planks, pumpkin, tnt, torch } from "../parts/blocks";
+import { drop, treasureMap } from "../parts/items";
+import { floatingLand, LAND, meadow, oak, shortGrass, slab, turfBlock } from "../parts/land";
+import { zombie } from "../parts/mobs";
+import { player } from "../parts/people";
+import type { Scene } from "../scene";
 import { B, hash, Model } from "../voxel";
 
-/** Two doors in a meadow and one warden, who is just going through both. */
-export const travel = scene({
+/** Somebody steps out of a portal, and home is not far. */
+export const travel: Scene = {
   build() {
-    const model = meadow(9, 8, 7);
-    const [enter, leave] = [{ x: B + 3, z: 5 * B - 2 }, { x: 5 * B + 1, z: B - 1 }];
-    door(model, enter.x, LAND, enter.z);
-    door(model, leave.x, LAND, leave.z);
-    backHalf(model, enter.x + 2, LAND, enter.z + 4);
-    frontHalf(model, leave.x + 2, LAND, leave.z + 4);
-    pine(model, B + 1, LAND, B + 2, { tiers: 3, radius: 5, trunk: 3 });
-    return { model, points: {} };
+    const model = meadow(7, 7, 8, (x, z) => (x === 3 && z > 2 ? "path" : "grass"));
+    netherPortal(model, B, LAND, B, "x");
+    player(model, 3 * B + 2, LAND, 4 * B, { walks: true, shirt: "red" });
+    bed(model, 5 * B + 4, LAND, 4 * B, "z");
+    chest(model, 6 * B, LAND, 2 * B + 4);
+    torch(model, 2 * B, LAND, 5 * B);
+    shortGrass(model, 1, LAND, 5);
+    return { model };
   },
-});
+};
 
-/** An island in the air. The bridge is one block longer than yesterday. */
-export const island = scene({
+/** The first island of Skyblock: a tree, a chest, a generator for cobblestone, and the first blocks of a bridge. */
+export const island: Scene = {
   build() {
-    const model = new Model(13, 13, 9);
-    const top = 8 * B;
-    floatingLand(model, 0, top, 0, 7);
-    oak(model, 2 * B, top, 2 * B, { radius: 8, trunk: 8, crown: 8 });
-    chest(model, B - 2, top, 5 * B);
-    model.box(4 * B, top - 1, 5 * B, B, 1, 2 * B, "water");
-    model.box(4 * B, top - 4 * B, 7 * B, B, 4 * B, 2, "water");
-    for (let block = 0; block < 6; block++) model.box((7 + block) * B, top - B, 3 * B, B, B, B, block > 2 ? "ghost" : block % 2 ? "wood.8" : "wood");
-    warden(model, 9 * B - 1, top, 3 * B, { to: "x", arms: "out" });
-    model.box(9 * B + 5, top + 5, 3 * B, 5, 5, 5, "wood.8");
-    return { model, points: {} };
-  },
-});
-
-/** Every red moon has to be painted first. */
-export const moon = scene({
-  build() {
-    const model = meadow(9, 9, 11);
-    const [x, y, z, radius] = [4 * B + 2, LAND + 27, B + 4, 16];
-    const craters = [[-7, 6, 3.2], [5, 9, 2.2], [6, -3, 4], [-4, -8, 2.6], [-11, -2, 1.8]];
-    disc(model, [x, y, z], radius, 5, "z", (_fromMiddle, across, up) => {
-      const painted = across + Math.round(hash(Math.floor(up / 3), 5) * 5) < 5;
-      const inCrater = craters.some(([a, b, size]) => Math.hypot(across - a, up - b) < size);
-      if (painted) return inCrater ? "red.22" : "red";
-      return inCrater ? "sand.14" : "white";
-    });
-    ladder(model, x + 1, LAND, z + 9, 26);
-    warden(model, x + 1, LAND + 19, z + 7, { arms: "wave" });
-    model.box(x + 7, LAND + 30, z + 5, 4, 3, 2, "red");
-    paintBucket(model, x + 15, LAND, z + 12);
-    pine(model, B + 1, LAND, 7 * B, { tiers: 3, radius: 5, trunk: 3 });
-    return { model, points: {} };
-  },
-});
-
-function paintBucket(model: Model, x: number, y: number, z: number): void {
-  model.box(x, y, z, 6, 6, 6, "iron");
-  model.box(x + 1, y + 5, z + 1, 4, 1, 4, "red");
-  model.box(x + 2, y + 2, z + 5, 2, 4, 1, "red");
-  model.box(x + 5, y - 1, z + 7, 5, 1, 4, "red");
-}
-
-/** The map is right. The hole is one block off. */
-export const quest = scene({
-  build() {
-    const model = slab(9, 9, 8, () => 5, { soil: 4 });
+    const model = new Model(10, 13, 7);
     const top = 5 * B;
-    const floor = B + 3;
-    const hole = { x: B + 2, z: 6 * B + 2, width: 2 * B + 2 };
-    model.box(hole.x, floor, hole.z, hole.width, top, 3 * B, null);
-    warden(model, hole.x + 3, floor, 8 * B - 1, { arms: "raise", tool: "pick" });
-    const chestX = hole.x + hole.width + 4;
-    model.box(chestX - 1, floor, 8 * B - 2, 13, 12, B + 2, null);
-    treasure(model, chestX, floor, 8 * B - 1);
-    heap(model, 2, top, 3 * B + 4, 12, "soil");
-    for (const [x, z] of [[6 * B, B + 2], [3 * B, B - 1]]) {
-      model.box(x, top - 4, z, 8, 4, 8, null);
-      model.box(x, top - 5, z, 8, 1, 8, "soil.26");
-      heap(model, x + 9, top, z + 1, 6, "soil");
-    }
-    mapReader(model, 5 * B + 4, top, 5 * B);
-    return { model, points: {} };
+    floatingLand(model, 0, top, 0, 6);
+    oak(model, 2, top, 2, { trunk: 3 });
+    chest(model, 4 * B, top, 0);
+    // Water and lava meet, and cobblestone is what comes out.
+    model.box(B, top - 2, 5 * B, 4 * B, 2, B, null);
+    model.box(B, top - 2, 5 * B, B + 4, 1, B, "water").box(3 * B + 4, top - 2, 5 * B, B + 4, 1, B, "lava");
+    model.box(2 * B + 4, top - 4, 5 * B, B, 4, B, cobble);
+    for (let block = 6; block < 9; block++) model.box(block * B, top - B, 3 * B, B, B, B, cobble);
+    player(model, 8 * B + 2, top, 3 * B + 4, { to: "x", arms: "out", shirt: "red" });
+    model.box(8 * B + 7, top + 9, 3 * B + 6, 3, 3, 3, cobble);
+    return { model };
   },
-});
+};
 
-function treasure(model: Model, x: number, y: number, z: number): void {
-  model.box(x, y, z, 11, 5, 6, "wood");
-  model.box(x, y + 5, z, 11, 1, 6, "straw");
-  model.box(x, y + 6, z, 11, 4, 6, "wood.-8");
-  model.box(x + 4, y + 4, z + 6, 3, 3, 1, "straw");
-}
-
-/** Somebody who has only the map, and holds it so that we can read it too. */
-function mapReader(model: Model, x: number, y: number, z: number): void {
-  warden(model, x, y, z, { arms: "out", hat: null, shirt: "red", legs: "dark" });
-  model.box(x - 4, y + 2, z + 6, 13, 9, 1, "paper");
-  for (const [a, b] of [[-3, 9], [-2, 8], [-1, 8], [0, 7], [1, 7], [2, 6]]) model.box(x + a, y + b - 1, z + 6, 1, 1, 1, "soil");
-  for (let i = 0; i < 4; i++) for (const b of [i, 3 - i]) model.box(x + 4 + i, y + 3 + b, z + 6, 1, 1, 1, "red");
-}
-
-/** What will it be this time? Something with a long neck. */
-export const crate = scene({
+/** Night: a full moon, somebody who would like to sleep, and somebody who doesn't let them. */
+export const moon: Scene = {
   build() {
-    const model = meadow(9, 9, 8);
-    const [x, z, size, height] = [2 * B + 3, B, 23, 19];
-    model.box(x, LAND, z, size, height, size, (_x, y) => (Math.floor((y - LAND) / 4) % 2 ? "wood.-4" : "wood.8"));
-    model.box(x + 2, LAND + 2, z + 2, size - 4, height, size - 4, null);
-    model.box(x + 2, LAND + 2, z + 2, size - 4, 6, size - 4, "straw");
-    crateFrame(model, x, LAND, z, size, height);
-    goose(model, x + 9, LAND + height - 8, z + 10);
-    lid(model, x - 3, LAND + height, z - 2, size + 6);
-    ([null, "water", "red"] as const).forEach((find, i) => pedestal(model, 4 + i * 11, 6 * B + 3 + i * 0, find));
-    warden(model, 7 * B, LAND, 6 * B, { arms: "up" });
-    return { model, points: {} };
+    const model = meadow(7, 7, 9);
+    const [x, y, z, size] = [B, LAND + 3 * B, 0, 4 * B];
+    model.box(x, y, z, size, size, 1, (i, j) => {
+      const [a, b] = [(i - x) >> 2, (j - y) >> 2];
+      return CRATERS.has(`${a}${b}`) ? "white.22" : hash(a, b, 8) < 0.3 ? "white.8" : "white";
+    });
+    bed(model, B, LAND, 3 * B, "x");
+    torch(model, 3 * B + 4, LAND, 3 * B + 1);
+    player(model, 3 * B, LAND, 5 * B + 4, { to: "x", arms: "up", tool: "sword", shirt: "red" });
+    zombie(model, 5 * B + 4, LAND, 3 * B + 4, "z");
+    return { model };
   },
-});
+};
 
-function crateFrame(model: Model, x: number, y: number, z: number, size: number, height: number): void {
-  for (const up of [0, height - 3]) {
-    model.box(x, y + up, z + size, size + 1, 3, 1, "sand.20");
-    model.box(x + size, y + up, z, 1, 3, size + 1, "sand.20");
-  }
-  for (const a of [0, size - 3]) {
-    model.box(x + a, y, z + size, 3, height, 1, "sand.20");
-    model.box(x + size, y, z + a, 1, height, 3, "sand.20");
-  }
-  model.box(x + size, y, z + size - 2, 1, height, 3, "sand.20");
-}
+const CRATERS: ReadonlySet<string> = new Set(["14", "24", "23", "42", "11", "41", "52", "65"]);
 
-/** Pushed back so far that something can look out. */
-function lid(model: Model, x: number, y: number, z: number, size: number): void {
-  model.box(x, y, z, size, 2, 11, "sand.20");
-  for (const seam of [5, 12, 19]) model.box(x + seam, y + 1, z, 1, 1, 11, "wood");
-}
+/** Buried treasure on a beach. The map was right. */
+export const quest: Scene = {
+  build() {
+    const model = slab(7, 7, 6, () => 3, { soil: 3, top: () => "sand" });
+    model.box(0, 0, 0, 7 * B, 3 * B, 7 * B, (x, y, z) => (y < B ? (y % 4 === 3 ? "sand.30" : "sand.20") : hash(x >> 1, y >> 1, z >> 1) < 0.12 ? "sand.8" : "sand"));
+    model.box(0, 2 * B, 0, 2 * B, B, 7 * B, "water").box(0, 3 * B - 1, 0, 2 * B, 1, 7 * B, null);
+    const top = 3 * B;
+    model.blocks(2, 1, 4, 3, 2, 3, null);
+    chest(model, 3 * B, B, 5 * B, { open: true });
+    for (const [a, ink] of [[1, "straw"], [4, "diamond"]] as const) drop(model, 3 * B + a, B + 4, 5 * B + 3, ink, 2);
+    player(model, 6 * B, top, 5 * B, { to: "-x", arms: "out", tool: "shovel", shirt: "red" });
+    player(model, 4 * B, top, 2 * B, { arms: "both", shirt: "leaf" });
+    treasureMap(model, 4 * B - 4, top + 6, 2 * B + 5);
+    cactus(model, 6 * B, top, 0, 2);
+    return { model };
+  },
+};
 
-function pedestal(model: Model, x: number, z: number, find: Ink | null): void {
-  model.box(x, LAND, z, 7, 7, 7, "stone");
-  model.box(x - 1, LAND + 7, z - 1, 9, 1, 9, "stone.-20");
-  if (find) gem(model, x + 1, LAND + 8, z + 1, find);
-}
+/** Rando: the block says dirt, and what comes out of it can be anything. */
+export const crate: Scene = {
+  build() {
+    const model = meadow(8, 7, 6);
+    const finds: ((x: number, y: number, z: number) => void)[] = [
+      (x, y, z) => pumpkin(model, x, y, z),
+      (x, y, z) => tnt(model, x, y, z),
+      (x, y, z) => ore(model, x, y, z, "diamond"),
+      (x, y, z) => melon(model, x, y, z),
+    ];
+    finds.forEach((put, i) => {
+      model.box((i * 2 + 0) * B, LAND, 0, B, B, B, "stone.-20").box((i * 2) * B, LAND + 6, 0, B, 2, B, "stone.-34");
+      put(i * 2 * B, LAND + B, 0);
+    });
+    chest(model, 0, LAND, 3 * B, { to: "x", open: false });
+    model.blocks(3, 2, 3, 1, 1, 1, "soil");
+    turfBlock(model, 3, LAND + B, 3);
+    turfBlock(model, 2, LAND, 3);
+    player(model, 5 * B + 2, LAND, 3 * B + 4, { to: "-x", arms: "out", tool: "shovel", shirt: "red" });
+    const inks: readonly [number, number, number, Material][] = [[2, 0, 5, "diamond"], [3, 0, 6, "ore"], [4, 0, 5, "purple"], [1, 0, 5, "red"], [5, 0, 6, "straw"]];
+    for (const [x, y, z, ink] of inks) drop(model, x * B + 2, LAND + y, z * B - 2, ink);
+    model.blocks(7, 2, 5, 1, 1, 1, planks);
+    return { model };
+  },
+};

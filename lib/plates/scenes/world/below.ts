@@ -1,54 +1,41 @@
-import type { Ink } from "../../inks";
+import { chest, cobble, ore, torch } from "../../parts/blocks";
+import { drop } from "../../parts/items";
+import { zombie } from "../../parts/mobs";
+import { player } from "../../parts/people";
 import { B, type Model } from "../../voxel";
 import { SIZE } from "./land";
 
-/** What the two cut faces of the land show: a gallery on the right, and on the left what lies below the lake. */
+/** What the two cut faces of the land show: a tunnel on the right, and on the left what lies below the lake. */
 export function cutaway(model: Model): void {
-  gallery(model);
-  lockedChamber(model);
+  tunnel(model);
+  monsterRoom(model);
   veins(model);
 }
 
-/** A tunnel three blocks high. Its digger is at the face, and the drops are on their way to somebody else's pack. */
-function gallery(model: Model): void {
-  model.blocks(28, 2, 6, 2, 3, 17, null);
-  for (const [y, z] of [[2, 9], [2, 12], [3, 11], [2, 15], [2, 20], [3, 21], [2, 7]]) model.blocks(27, y, z, 1, 1, 1, "ore");
-  const x = (SIZE - 1) * B;
-  model.blocks(28, 2, 6, 2, 1, 1, "stone.8");
-  model.blocks(28, 3, 6, 1, 1, 1, "stone.8");
-  digger(model, x + 1, 2 * B, 8 * B + 2, "cloth", 4);
-  model.box(x + 2, 2 * B + 1, 7 * B + 2, 1, 9, 1, "wood");
-  model.box(x + 2, 3 * B + 3, 6 * B + 5, 1, 1, 7, "iron");
-  for (const [z, y, ink] of [[68, 19, "ore"], [79, 22, "stone"], [90, 22, "ore"], [100, 21, "stone"]] as const) model.box(x, y, z, 4, 4, 4, ink);
-  digger(model, x + 1, 2 * B, 18 * B + 4, "water", 3);
-  for (const z of [7 * B + 1, 13 * B, 22 * B + 3]) model.box(x + 4, 2 * B, z, 2, 3 * B, 2, "wood");
-  model.box(x + 4, 5 * B - 2, 7 * B, 2, 2, 16 * B - 1, "wood");
+/** Three blocks high. Somebody mines at its end, and the drops fly to them from far away. */
+function tunnel(model: Model): void {
+  model.blocks(SIZE - 2, 2, 6, 2, 3, 17, null);
+  for (const [y, z, ink] of [[2, 9, "sand"], [3, 11, "diamond"], [2, 15, "straw"], [3, 17, "red"], [2, 20, "sand"]] as const) ore(model, (SIZE - 3) * B, y * B, z * B, ink);
+  model.blocks(SIZE - 2, 2, 6, 2, 1, 1, "stone.8").blocks(SIZE - 2, 3, 6, 1, 1, 1, "stone.8");
+  const x = SIZE * B - 5;
+  player(model, x, 2 * B, 8 * B + 4, { to: "-z", arms: "out", tool: "pick", metal: "diamond", shirt: "red" });
+  player(model, x, 2 * B, 19 * B, { to: "-z", arms: "out", tool: "pick", shirt: "leaf" });
+  for (const [z, y, ink] of [[13, 27, "diamond"], [14.5, 29, "stone"], [16, 28, "diamond"], [17.2, 27, "stone"]] as const) drop(model, x, y, Math.round(z * B), ink, 4);
+  for (const z of [11, 21]) torch(model, SIZE * B - 3, 2 * B, z * B);
 }
 
-/** Seen from the side, reaching along the gallery. */
-function digger(model: Model, x: number, y: number, z: number, shirt: Ink, reach: number): void {
-  model.box(x, y, z, 2, 4, 1, "pine");
-  model.box(x, y, z + 2, 2, 4, 1, "pine");
-  model.box(x, y + 4, z - 1, 2, 4, 5, shirt);
-  model.box(x, y + 6, z - 1 - reach, 2, 1, reach, shirt);
-  model.box(x, y + 8, z, 2, 2, 3, "skin");
-  model.box(x - 1, y + 10, z - 1, 4, 1, 5, "straw");
-  model.box(x, y + 11, z, 2, 2, 3, "straw");
-}
-
-/** A chamber that nobody has opened yet. */
-function lockedChamber(model: Model): void {
-  model.blocks(2, 1, 29, 6, 3, 1, null);
-  const isSeam = (x: number, y: number) => y % 3 === 0 || (x + (Math.floor(y / 3) % 2) * 3) % 6 === 0;
-  model.blocks(2, 1, 28, 6, 3, 1, (x, y) => (isSeam(x, y) ? "slate.26" : "stone.16"));
-  model.blocks(2, 0, 29, 6, 1, 1, "stone.22");
-  model.box(4 * B + 1, B, 28 * B + 5, 10, 12, 1, "slate.10");
-  model.box(4 * B + 3, B, 29 * B, 6, 10, 1, "wood.8");
-  model.box(4 * B + 5, B + 5, 29 * B + 1, 2, 2, 1, "straw");
+/** A dungeon of cobblestone: a spawner, a chest, and who comes out of the spawner. */
+function monsterRoom(model: Model): void {
+  model.blocks(1, 0, 27, 8, 5, 3, cobble);
+  model.blocks(2, 1, 28, 6, 3, 2, null);
+  model.blocks(4, 1, 28, 1, 1, 1, (x, y, z) => (x % 3 && y % 3 && z % 3 ? "dark" : "slate.10"));
+  model.box(4 * B + 3, B + 2, 28 * B + 6, 2, 3, 1, "lava");
+  chest(model, 6 * B, B, 28 * B);
+  zombie(model, 3 * B, B, 29 * B + 3, "z");
 }
 
 function veins(model: Model): void {
-  for (const [x, y, width] of [[10, 0, 8], [11, 1, 5], [12, 2, 2]]) model.blocks(x, y, 29, width, 1, 1, "lava");
-  for (const [x, y] of [[10, 4], [11, 4], [11, 5], [25, 4], [26, 4], [26, 3], [27, 6], [20, 1], [21, 1]]) model.blocks(x, y, 29, 1, 1, 1, "ore");
-  for (const [z, y] of [[25, 3], [26, 3], [26, 4], [3, 5], [4, 5], [2, 1], [17, 0], [18, 0], [12, 6]]) model.blocks(29, y, z, 1, 1, 1, "ore");
+  for (const [x, y, width] of [[11, 0, 8], [12, 1, 5], [13, 2, 2]]) model.blocks(x, y, SIZE - 1, width, 1, 1, "lava");
+  for (const [x, y, ink] of [[11, 4, "sand"], [12, 5, "sand"], [25, 4, "dark"], [26, 4, "dark"], [26, 3, "dark"], [27, 6, "sand"], [21, 1, "diamond"], [22, 1, "diamond"]] as const) ore(model, x * B, y * B, (SIZE - 1) * B, ink, y < 3 ? "slate" : "stone");
+  for (const [z, y, ink] of [[25, 3, "straw"], [26, 3, "straw"], [3, 5, "sand"], [4, 5, "sand"], [2, 1, "diamond"], [17, 0, "diamond"], [18, 0, "red"], [12, 6, "dark"]] as const) ore(model, (SIZE - 1) * B, y * B, z * B, ink, y < 3 ? "slate" : "stone");
 }

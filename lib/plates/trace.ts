@@ -1,6 +1,6 @@
 /**
- * Turns triangles and single steps of the grid into path data for an SVG. Neighboring triangles become one outline,
- * steps that follow each other become one stroke, so a whole landscape is a few dozen paths.
+ * Turns triangles of the grid into path data for an SVG. Neighboring triangles become one outline, so a whole
+ * landscape is a few dozen paths.
  */
 
 /** Six steps lead away from a point of a triangular grid. */
@@ -32,23 +32,6 @@ class Links {
     this.ends[from * DIRECTIONS + this.count[from]++] = to;
   }
 
-  remove(from: number, to: number): void {
-    const last = from * DIRECTIONS + --this.count[from];
-    let i = from * DIRECTIONS;
-    while (this.ends[i] !== to) i++;
-    for (; i < last; i++) this.ends[i] = this.ends[i + 1];
-  }
-
-  has(from: number, to: number): boolean {
-    const start = from * DIRECTIONS;
-    for (let i = start; i < start + this.count[from]; i++) if (this.ends[i] === to) return true;
-    return false;
-  }
-
-  first(from: number): number {
-    return this.ends[from * DIRECTIONS];
-  }
-
   takeLast(from: number): number {
     return this.ends[from * DIRECTIONS + --this.count[from]];
   }
@@ -61,8 +44,8 @@ class Links {
   }
 }
 
-/** Writes a chain of points as compact path data; steps in the same direction become one. */
-function writeChain(points: readonly number[], columns: number, closed: boolean): string {
+/** Writes a closed chain of points as compact path data; steps in the same direction become one. */
+function writeChain(points: readonly number[], columns: number): string {
   let path = `M${points[0] % columns} ${Math.floor(points[0] / columns)}`;
   let du = 0;
   let dv = 0;
@@ -81,9 +64,7 @@ function writeChain(points: readonly number[], columns: number, closed: boolean)
     du += stepU;
     dv += stepV;
   }
-  if (closed) return `${path}z`; // "z" draws the last run by itself
-  flush();
-  return path;
+  return `${path}z`; // "z" draws the last run by itself
 }
 
 function stepBetween(from: number, to: number, columns: number): [number, number] {
@@ -109,7 +90,7 @@ export class Tracer {
     for (const triangle of triangles) inside[triangle] = 0;
     let path = "";
     for (const start of this.links.takePoints()) {
-      while (this.links.countAt(start) > 0) path += writeChain(this.cutLoop(start), this.columns, true);
+      while (this.links.countAt(start) > 0) path += writeChain(this.cutLoop(start), this.columns);
     }
     return path;
   }
@@ -140,36 +121,5 @@ export class Tracer {
       return point - before !== after - point;
     }));
     return [...loop.slice(corner), ...loop.slice(0, corner), loop[corner]];
-  }
-
-  /** Strokes along single steps, given as pairs of points. */
-  strokes(steps: readonly number[]): string {
-    for (let i = 0; i < steps.length; i += 2) {
-      this.links.add(steps[i], steps[i + 1]);
-      this.links.add(steps[i + 1], steps[i]);
-    }
-    let path = "";
-    const points = this.links.takePoints();
-    // A stroke that isn't closed has two ends, and ends are the points with an odd number of steps. Starting there
-    // keeps the number of strokes as small as possible.
-    for (const point of points) while (this.links.countAt(point) % 2 === 1) path += this.cutStroke(point);
-    for (const point of points) while (this.links.countAt(point) > 0) path += this.cutStroke(point);
-    return path;
-  }
-
-  /** Follows a stroke to its end, straight ahead wherever that is possible. */
-  private cutStroke(start: number): string {
-    const stroke = [start];
-    let at = start;
-    let step = 0;
-    while (this.links.countAt(at) > 0) {
-      const next = step !== 0 && this.links.has(at, at + step) ? at + step : this.links.first(at);
-      this.links.remove(at, next);
-      this.links.remove(next, at);
-      step = next - at;
-      at = next;
-      stroke.push(at);
-    }
-    return writeChain(stroke, this.columns, false);
   }
 }

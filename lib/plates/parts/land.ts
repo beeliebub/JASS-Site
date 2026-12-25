@@ -1,5 +1,6 @@
 import type { Ink, Material } from "../inks";
-import { B, hash, Model } from "../voxel";
+import { B, hash, Model, type Paint } from "../voxel";
+import { log } from "./blocks";
 
 export type GroundLook = {
   /** Blocks of soil below the turf, for all of the land or for each column. */
@@ -10,7 +11,7 @@ export type GroundLook = {
   top?: (x: number, z: number) => Material;
 };
 
-/** Ground of whole blocks. `heightAt` gives the height of each column in blocks; the top is a thin cover on soil on rock. */
+/** Ground of whole blocks. `heightAt` gives the height of each column in blocks. The turf hangs over the soil in uneven tufts. */
 export function ground(model: Model, width: number, depth: number, heightAt: (x: number, z: number) => number, { soil = 2, slate = 0, top = () => "grass" }: GroundLook = {}): void {
   for (let x = 0; x < width; x++) {
     for (let z = 0; z < depth; z++) {
@@ -21,7 +22,9 @@ export function ground(model: Model, width: number, depth: number, heightAt: (x:
       for (let y = 0; y < height; y++) {
         model.blocks(x, y, z, 1, 1, 1, y >= rockTop ? "soil" : rock(x, y, z, y < rockLine ? "slate" : "stone"));
       }
-      model.box(x * B, height * B - 1, z * B, B, 1, B, top(x, z));
+      const cover = top(x, z);
+      model.box(x * B, height * B - 1, z * B, B, 1, B, cover);
+      if (cover === "grass" || cover === "snow") model.box(x * B, height * B - 2, z * B, B, 1, B, (i, _j, k) => (hash(i, 2, k) < 0.55 ? cover : "soil"));
     }
   }
 }
@@ -48,47 +51,84 @@ export function meadow(width: number, depth: number, height: number, top?: Groun
   return slab(width, depth, height, () => 2, { soil: 1, top });
 }
 
-/**
- * A square piece of land in the air, `size` blocks wide: turf, soil, and rock that hangs down in the middle. `x` and
- * `z` are its back corner, `top` is where one stands, all in small cubes.
- */
+export type TreeLook = { trunk?: number; leaves?: Ink };
+
+/** An oak: a trunk of whole blocks, two wide layers of leaves, and two small ones. `x` and `z` are its block. */
+export function oak(model: Model, x: number, y: number, z: number, { trunk = 2, leaves = "leaf" }: TreeLook = {}): void {
+  const foliage = leavesOf(leaves);
+  log(model, x * B, y, z * B, (trunk + 2) * B);
+  for (let up = 0; up < 4; up++) {
+    const reach = up < 2 ? 2 : 1;
+    for (let a = -reach; a <= reach; a++) {
+      for (let b = -reach; b <= reach; b++) {
+        const corner = Math.abs(a) === reach && Math.abs(b) === reach;
+        if (corner && (up === 3 || hash(x + a, up, z + b) < 0.6)) continue;
+        if (up < 2 && !a && !b) continue;
+        model.box((x + a) * B, y + (trunk + up) * B, (z + b) * B, B, B, B, foliage);
+      }
+    }
+  }
+}
+
+/** How far the leaves of a spruce reach in each layer, from the lowest up. */
+const SPRUCES = { small: [1, 1, 0], middle: [2, 1, 1, 0], tall: [2, 1, 2, 1, 1, 0] } as const;
+
+/** A spruce: rings of leaves, wide and slim by turns, on a trunk that shows for one block. */
+export function spruce(model: Model, x: number, y: number, z: number, size: keyof typeof SPRUCES = "tall"): void {
+  const foliage = leavesOf("pine");
+  model.box(x * B, y, z * B, B, B, B, "wood.24");
+  SPRUCES[size].forEach((reach, up) => {
+    for (let a = -reach; a <= reach; a++) {
+      for (let b = -reach; b <= reach; b++) {
+        if (reach && Math.abs(a) === reach && Math.abs(b) === reach) continue;
+        model.box((x + a) * B, y + (1 + up) * B, (z + b) * B, B, B, B, foliage);
+      }
+    }
+  });
+}
+
+/** Leaves are never one flat color. */
+function leavesOf(ink: Ink): Paint {
+  const inks = [ink, `${ink}.12`, `${ink}.-9`, ink] as const;
+  return (x, y, z) => inks[Math.floor(hash(x >> 1, y >> 1, z >> 1, 6) * 4)];
+}
+
+/** Short grass and flowers, each in the middle of its block. */
+export function flower(model: Model, x: number, y: number, z: number, ink: Material): void {
+  model.box(x * B + 4, y, z * B + 4, 1, 3, 1, "leaf").box(x * B + 3, y + 3, z * B + 3, 2, 2, 2, ink);
+}
+
+export function shortGrass(model: Model, x: number, y: number, z: number): void {
+  for (const [a, b, height] of [[2, 3, 3], [4, 5, 5], [5, 2, 4], [6, 5, 3], [3, 6, 4]]) model.box(x * B + a, y, z * B + b, 1, height, 1, "leaf.-6");
+}
+
+/** Farmland in rows. `growth` goes from 0 for bare soil to 1 for ripe wheat. */
+export function wheat(model: Model, x: number, y: number, z: number, growth: number): void {
+  model.box(x * B, y - 1, z * B, B, 1, B, (i) => (i % 2 ? "soil.40" : "soil.26"));
+  if (growth <= 0) return;
+  const height = 1 + Math.round(growth * 5);
+  for (let a = 1; a < B; a += 2) {
+    for (let b = 1; b < B; b += 2) {
+      const tall = height - (hash(x * B + a, 1, z * B + b) < 0.4 ? 1 : 0);
+      model.box(x * B + a, y, z * B + b, 1, tall, 1, growth > 0.8 ? "straw.14" : "leaf.-8");
+      if (growth > 0.8) model.box(x * B + a, y + tall, z * B + b, 1, 1, 1, "straw");
+    }
+  }
+}
+
+/** A square piece of land in the air, `size` blocks wide, and rock that hangs down in the middle. `x` and `z` in blocks, `top` in cubes. */
 export function floatingLand(model: Model, x: number, top: number, z: number, size: number): void {
   for (let a = 0; a < size; a++) {
     for (let b = 0; b < size; b++) {
       const fromEdge = Math.min(a, b, size - 1 - a, size - 1 - b);
       const hangs = 1 + fromEdge * 2 + Math.round(hash(a, 4, b) * 1.6);
-      for (let down = 1; down <= hangs; down++) {
-        model.box(x + a * B, top - (down + 1) * B, z + b * B, B, B, B, rock(a, down, b, down > 3 ? "slate" : "stone"));
-      }
+      for (let down = 1; down <= hangs; down++) model.box((x + a) * B, top - (down + 1) * B, (z + b) * B, B, B, B, rock(a, down, b, "stone"));
     }
   }
-  model.box(x, top - B, z, size * B, B, size * B, "soil");
-  model.box(x, top - 1, z, size * B, 1, size * B, "grass");
+  turfBlock(model, x, top - B, z, size, size);
 }
 
-export type PineLook = { tiers?: number; radius?: number; trunk?: number };
-
-/** A conifer: square tiers that get narrower. */
-export function pine(model: Model, x: number, y: number, z: number, { tiers = 4, radius = 6, trunk = 4 }: PineLook = {}): void {
-  model.box(x - 1, y, z - 1, 2, trunk + tiers * 3, 2, "wood");
-  for (let tier = 0; tier < tiers; tier++) {
-    const half = Math.max(1, Math.round(radius - (tier * (radius - 1)) / tiers));
-    const up = y + trunk + tier * 4;
-    model.box(x - half, up, z - half, half * 2, 2, half * 2, "pine");
-    model.box(x - half + 1, up + 2, z - half + 1, half * 2 - 2, 2, half * 2 - 2, "pine");
-  }
-  model.box(x - 1, y + trunk + tiers * 4, z - 1, 2, 2, 2, "pine");
-}
-
-export type OakLook = { radius?: number; trunk?: number; crown?: number; ink?: Ink };
-
-/** A broad tree with a stepped crown. */
-export function oak(model: Model, x: number, y: number, z: number, { radius = 8, trunk = 7, crown = 8, ink = "leaf" }: OakLook = {}): void {
-  model.box(x - 1, y, z - 1, 3, trunk + 2, 3, "wood");
-  const up = y + trunk;
-  const [wide, narrow] = [radius * 2 - 2, radius * 2 - 4];
-  model.box(x - radius + 2, up, z - radius + 1, narrow, crown, wide, ink);
-  model.box(x - radius + 1, up, z - radius + 2, wide, crown, narrow, ink);
-  model.box(x - radius + 4, up + crown, z - radius + 3, wide - 6, 3, narrow - 2, ink);
-  model.box(x - radius + 3, up + crown, z - radius + 4, narrow - 2, 3, wide - 6, ink);
+/** Blocks of grass, `y` is their lower edge in cubes. */
+export function turfBlock(model: Model, x: number, y: number, z: number, width = 1, depth = 1): void {
+  model.box(x * B, y, z * B, width * B, B, depth * B, (i, j, k) => (j - y === 7 || (j - y === 6 && hash(i, 2, k) < 0.55) ? "grass" : "soil"));
 }

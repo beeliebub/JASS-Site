@@ -2,7 +2,7 @@ import { useId } from "react";
 import { drawStrata } from "@/lib/plates/strata";
 import { Plate } from "./plate";
 
-/** Turf and soil across the whole width. It stands directly on the footer, which is the rock below. */
+/** Turf and soil across the whole width. It stands directly on the footer, which is what lies below. */
 export function Strata() {
   const id = `${useId()}strata`;
   const { tile, width, height } = drawStrata();

@@ -22,14 +22,15 @@ export type DrawingName = PlateName | FixedDrawing;
  *
  * 1. Give it a name in names.ts, with its label and what it suits. The name is stored in the database, so choose one
  *    that can stay when the picture changes. The type below then asks for a scene of that name.
- * 2. Write the scene next to its relatives in this folder. `meadow(9, 9, 8)` is a piece of land nine blocks wide and
- *    deep, with room for six blocks above it, and everything on it stands at the height `LAND`. Fill it with boxes,
- *    measured in small cubes (six to a block), and with what is already in ../parts: people, houses, trees, a goose.
+ * 2. Write the scene next to its relatives in this folder. `meadow(7, 7, 6)` is a piece of land seven blocks wide and
+ *    deep, with room for four blocks above it, and everything on it stands at the height `LAND`. Fill it with the
+ *    blocks, items, players and creatures in ../parts, measured in small cubes (eight to a block).
  * 3. Look at it 170 px wide first. If the subject can't be named at once, make it bigger and leave something out.
  *
- * What keeps them one set: one subject and one point for each, a warden for scale, a third of the grass left empty,
- * the inks from ../inks. Things in the front hide what is up to their own height behind them, and only the tops, the
- * left (z) and the right (x) faces can be seen. Nothing may copy the textures, creatures or items of the game.
+ * Everything in a drawing exists in Minecraft or on the server, with the shape, the size and the colors it has there.
+ * What keeps them one set: one subject for each, a player for scale, some of the grass left empty, the
+ * inks from ../inks. Things in the front hide what is up to their own height behind them, and only the tops, the left
+ * (z) and the right (x) faces can be seen.
  */
 export const SCENES: Record<DrawingName, Scene> = {
   tunneller, efficacy, telekinesis, shield, sliders, hammer, target, help,

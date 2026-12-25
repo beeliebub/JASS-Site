@@ -1,166 +1,142 @@
-import { andrewInHole } from "../../parts/andrew";
-import { chest, claimBorder, house, post, signArm } from "../../parts/built";
-import { backHalf, door, frontHalf } from "../../parts/doors";
-import { floatingLand, oak } from "../../parts/land";
-import { gooseWithLoaf, stall } from "../../parts/market";
-import { warden } from "../../parts/people";
-import { disc, fence, gem, goose } from "../../parts/things";
-import { B, hash, type Model } from "../../voxel";
+import {
+  bed, boat, bookshelf, campfire, chest, craftingTable, enchantingTable, fence, furnace, hay, lantern, lectern, melon, minecart, netherPortal,
+  ore, planks, pumpkin, rails, sign, stoneBricks,
+} from "../../parts/blocks";
+import { gem } from "../../parts/items";
+import { floatingLand, oak, wheat } from "../../parts/land";
+import { chicken, cow, creeper, pig, sheep, villager } from "../../parts/mobs";
+import { player } from "../../parts/people";
+import { B, type Model } from "../../voxel";
+import { stall } from "../economy";
+import { andrew } from "../games";
+import { bellTower, house } from "../land";
+import { lamp, lever } from "../notices";
 import { type Heights, LEDGE, LEVEL, PIT, pitDepth, TURF } from "./land";
 
-/** The stone square everybody arrives at, and in its middle a pick with a gem in every setting but one. */
-export function squareWithMonument(model: Model): void {
-  model.box(13 * B, TURF - 1, 15 * B, 5 * B, 1, 5 * B, "stone.14");
-  model.box(13 * B + 1, TURF - 1, 15 * B + 1, 5 * B - 2, 1, 5 * B - 2, "stone");
-  const [x, z] = [15 * B, 17 * B];
-  model.box(x - 4, TURF, z - 3, 13, 2, 11, "stone.8");
-  model.box(x - 2, TURF + 2, z - 1, 9, 2, 7, "stone");
-  model.box(x, TURF + 4, z, 5, 27, 5, "wood");
-  model.box(x - 1, TURF + 30, z - 1, 7, 6, 7, "iron.12");
-  for (const [from, length, drop, height] of [[4, 5, 0, 5], [9, 4, 2, 4], [13, 3, 4, 3]]) {
-    model.box(x + 2 + from, TURF + 30 - drop, z, length, height, 5, "iron");
-    model.box(x + 3 - from - length, TURF + 30 - drop, z, length, height, 5, "iron");
+/** The square in the middle, with an enchanting table between its bookshelves. */
+export function enchantingSquare(model: Model): void {
+  model.box(13 * B, TURF - 1, 15 * B, 5 * B, 1, 5 * B, stoneBricks);
+  for (const up of [0, 1]) for (let i = 0; i < 5; i++) {
+    bookshelf(model, (13 + i) * B, TURF + up * B, 14 * B);
+    if (i < 4) bookshelf(model, 12 * B, TURF + up * B, (15 + i) * B);
   }
-  ([["red", 22], ["leaf", 14], [null, 6]] as const).forEach(([ink, up]) => {
-    model.box(x - 1, TURF + up, z + 4, 7, 7, 2, "straw");
-    model.box(x, TURF + up + 1, z + 5, 5, 5, 1, "dark");
-    if (ink) model.box(x + 1, TURF + up + 1, z + 5, 3, 5, 2, ink).box(x, TURF + up + 2, z + 5, 5, 3, 2, ink);
-  });
-  warden(model, x + 1, TURF, z + 12, { arms: "up" });
-  gem(model, x + 1, TURF + 12, z + 11, "water");
+  enchantingTable(model, 15 * B, TURF, 16 * B);
+  player(model, 16 * B + 4, TURF, 18 * B + 4, { arms: "out", shirt: "red" });
+  gem(model, 16 * B + 5, TURF + 11, 19 * B + 1);
 }
 
-/** The path ends at a door. It leads out of another one, high up on the mountain. */
-export function twoDoors(model: Model): void {
-  const below = { x: B + 4, z: 16 * B - 4 };
-  door(model, below.x, TURF, below.z);
-  backHalf(model, below.x + 2, TURF, below.z + 4);
-  const above = { x: LEDGE.x * B + 3, y: LEDGE.height * B, z: LEDGE.z * B + 3 };
-  door(model, above.x, above.y, above.z);
-  frontHalf(model, above.x + 2, above.y, above.z + 4);
+/** The path ends at a portal, and up on the mountain somebody has made a fire. */
+export function portalAndLedge(model: Model): void {
+  netherPortal(model, B, TURF, 14 * B + 4, "z");
+  player(model, 4 * B, TURF, 16 * B + 4, { to: "x", walks: true, shirt: "purple" });
+  const y = LEDGE.height * B;
+  campfire(model, (LEDGE.x + 1) * B, y, (LEDGE.z + 1) * B);
+  player(model, (LEDGE.x + 2) * B + 4, y, (LEDGE.z + 1) * B, { shirt: "leaf" });
 }
 
-export function signpost(model: Model): void {
-  const [x, z] = [18 * B + 2, 21 * B + 2];
-  model.box(x - 1, TURF, z - 1, 3, 2, 3, "stone.10");
-  post(model, x, TURF, z, 17);
-  signArm(model, x + 1, TURF + 12, z, { along: "x", length: 10 });
-  signArm(model, x, TURF + 8, z, { along: "x", length: 9, back: true });
+export function bellAndSigns(model: Model): void {
+  bellTower(model, 17, TURF, 20);
+  sign(model, 20 * B, TURF, 22 * B, "z");
+  lantern(model, 16 * B + 3, TURF + B, 20 * B + 3);
+  model.box(16 * B + 3, TURF, 20 * B + 3, 2, B, 2, "plank.6");
 }
 
-/** A claim with a house and a field, a board at its gate, and somebody who is not getting in. */
+/** A claim with its house and its field, and a creeper that is not getting in. */
 export function homestead(model: Model): void {
-  claimBorder(model, 17 * B + 3, TURF, B, 11 * B + 2, 9 * B + 3);
-  house(model, 18 * B + 4, TURF, 2 * B, { width: 28, depth: 22, wall: 13 });
-  chest(model, 22 * B - 1, TURF, 7 * B + 3);
-  warden(model, 19 * B + 4, TURF, 8 * B, { arms: "wave" });
-  fieldInOneGo(model, 24 * B + 3, 3 * B + 4);
-  boardWithSwitches(model, 27 * B - 1, 11 * B + 2);
-  warden(model, 16 * B - 1, TURF, 7 * B + 4, { to: "x", hat: null, shirt: "red", legs: "dark", arms: "hold", tool: "pick" });
+  fence(model, 17 * B, TURF, B, "x", 12);
+  fence(model, 17 * B, TURF, B, "z", 10);
+  fence(model, 28 * B, TURF, B, "z", 10);
+  fence(model, 17 * B, TURF, 10 * B, "x", 5);
+  fence(model, 23 * B, TURF, 10 * B, "x", 6);
+  house(model, 18, TURF, 2, 5, 4);
+  chest(model, 22 * B, TURF, 7 * B);
+  player(model, 20 * B, TURF, 8 * B, { arms: "up", shirt: "red" });
+  for (let x = 24; x < 27; x++) for (let z = 3; z < 9; z++) wheat(model, x, TURF, z, z < 5 ? 1 : z < 7 ? 0.5 : 0);
+  model.box(27 * B, TURF - 1, 3 * B, B, 1, 6 * B, "water");
+  player(model, 25 * B + 4, TURF, 9 * B + 3, { to: "-z", arms: "out", tool: "hoe", metal: "diamond", shirt: "leaf" });
+  hay(model, 24 * B, TURF, 2 * B);
+  creeper(model, 16 * B, TURF, 8 * B, "x");
 }
 
-/** Three rows of blocks with one stroke of a very wide hoe. */
-function fieldInOneGo(model: Model, x: number, blade: number): void {
-  const [width, end] = [3 * B, 10 * B - 1];
-  model.box(x, TURF - 1, blade, width, 1, end - blade, (i) => ((i - x) % 3 === 2 ? "soil.26" : "soil"));
-  for (let row = 0; row < width; row += 3) {
-    for (let z = blade + 17; z < end; z += 3) if (hash(row, z, 3) > 0.12) model.box(x + row, TURF, z, 1, 1 + Math.round(hash(row, z, 4) * 2), 1, "leaf");
-  }
-  model.box(x, TURF - 1, blade - 2, width, 6, 2, "iron");
-  for (let i = 0; i < 8; i++) model.box(x + 8, TURF + 5 + Math.floor(i / 2), blade - 1 - i, 2, 2, 1, "wood");
-  warden(model, x + 7, TURF, blade - 15, { arms: "out" });
-}
-
-function boardWithSwitches(model: Model, x: number, z: number): void {
-  model.box(x, TURF, z, 1, 9, 1, "wood");
-  model.box(x + 13, TURF, z, 1, 9, 1, "wood");
-  model.box(x - 1, TURF + 4, z + 1, 16, 11, 1, "wood");
-  model.box(x, TURF + 5, z + 2, 14, 9, 1, "paper");
-  for (let row = 0; row < 3; row++) {
-    model.box(x + 1, TURF + 12 - row * 3, z + 2, 6, 1, 1, "dark");
-    model.box(x + 9, TURF + 11 - row * 3, z + 3, 4, 2, 1, row === 2 ? "red" : "leaf");
-  }
+/** What a claim allows and what not: a lamp and a lever for each. */
+export function lampsAndLevers(model: Model): void {
+  const [x, z] = [25, 20];
+  model.box(x * B, TURF, z * B, 3 * B, 2 * B, B, stoneBricks);
+  [true, true, false].forEach((on, i) => {
+    lamp(model, (x + i) * B, TURF + B, z * B, on);
+    lever(model, (x + i) * B + 2, TURF + 1, (z + 1) * B, on);
+  });
 }
 
 export function marketPlace(model: Model): void {
-  model.box(20 * B, TURF - 1, 15 * B, 8 * B, 1, 6 * B, "path");
-  stall(model, 20 * B, TURF, 14 * B, { width: 22, depth: 18, goods: ["red", "leaf"] });
-  stall(model, 24 * B + 3, TURF, 14 * B, { width: 22, depth: 18, cloth: "water", goods: ["ore", "straw"] });
-  warden(model, 21 * B + 3, TURF, 14 * B + 5, { arms: "wave" });
-  warden(model, 25 * B + 4, TURF, 14 * B + 5);
-  warden(model, 20 * B + 3, TURF, 18 * B + 4, { hat: null, shirt: "water", arms: "wave", to: "x" });
-  gooseWithLoaf(model, 24 * B, TURF, 19 * B);
+  model.box(20 * B, TURF - 1, 17 * B, 9 * B, 1, 2 * B, "path");
+  stall(model, 19, TURF, 14, "red", [pumpkin, melon]);
+  stall(model, 24, TURF, 14, "water", [hay, () => undefined, pumpkin]);
+  villager(model, 22 * B + 4, TURF, 18 * B, "z");
+  villager(model, 26 * B + 4, TURF, 18 * B, "z", "purple.30");
+  player(model, 20 * B + 4, TURF, 18 * B + 4, { to: "x", arms: "out", shirt: "water" });
 }
 
-/** The game with the Andrews: nine holes, one hammer. */
+/** The game with the Andrews: they appear on the yellow blocks. */
 export function whackAnAndrew(model: Model): void {
-  const [x, z, size] = [24 * B, 22 * B, 29];
-  model.box(x, TURF, z, size, 4, size, "wood");
-  model.box(x + 1, TURF + 3, z + 1, size - 2, 1, size - 2, "grass.-8");
-  const heights = [14, 0, 10, 0, 0, 0, 12, 0, 0];
-  heights.forEach((height, i) => andrewInHole(model, x + 2 + (i % 3) * 9, TURF, z + 2 + Math.floor(i / 3) * 9, 7, height));
-  warden(model, x + 25, TURF, z + 32, { arms: "raise", tool: "hammer" });
-}
-
-/** It was in a pen this morning. */
-export function runawaySnail(model: Model): void {
-  const [x, z] = [25 * B + 4, 28 * B + 4];
-  model.box(x, TURF, z, 14, 2, 4, "sand");
-  model.box(x + 11, TURF + 2, z, 3, 3, 4, "sand");
-  for (const eye of [0, 3]) model.box(x + 13, TURF + 5, z + eye, 1, 3, 1, "sand").box(x + 13, TURF + 7, z + eye, 1, 1, 1, "dark");
-  disc(model, [x + 6, TURF + 6, z], 5, 4, "z", (fromMiddle, across, up) => ((fromMiddle + Math.atan2(up, across) * 0.5 + 6) % 3 < 1.1 ? "roof" : "straw"));
-}
-
-/** The gate, and next to it whatever may not come along. */
-export function quarry(model: Model): void {
-  const gate = { x: PIT.x * B + 2, z: 24 * B + 1, width: 17 };
-  for (const side of [0, gate.width - 2]) model.box(gate.x + side, TURF, gate.z, 2, 17, 2, "wood");
-  model.box(gate.x - 2, TURF + 15, gate.z, gate.width + 4, 2, 2, "wood.-10");
-  model.box(gate.x + 4, TURF + 7, gate.z + 1, 9, 8, 1, "straw");
-  model.box(gate.x + 6, TURF + 13, gate.z + 2, 5, 1, 1, "dark").box(gate.x + 8, TURF + 8, gate.z + 2, 1, 5, 1, "dark");
-  fence(model, gate.x + gate.width - 1, TURF, gate.z, { along: "x", length: 4 * B, height: 5 });
-  chest(model, 15 * B - 2, TURF, 25 * B + 2, "x");
-  goose(model, 15 * B - 2, TURF, 27 * B);
-
-  const ore = [[16, 27, "ore"], [18, 25, "ore"], [18, 28, "red"], [20, 26, "ore"], [22, 25, "ore"], [17, 29, "ore"], [21, 27, "water"]] as const;
-  for (const [x, z, ink] of ore) model.blocks(x, LEVEL - pitDepth(x, z) - 1, z, 1, 1, 1, ink);
-  warden(model, 20 * B, TURF - PIT.steps * B, 29 * B - 2, { arms: "raise", tool: "pick" });
-}
-
-export function openBook(model: Model): void {
-  const [x, z] = [9 * B + 4, 19 * B];
-  model.box(x, TURF, z, 21, 1, 15, "roof");
-  for (const page of [{ x: x + 1, text: 3, top: 2 }, { x: x + 11, text: 1, top: 0 }]) {
-    model.box(page.x, TURF + 1, z + 1, 9, 1, 13, "paper");
-    model.box(page.x + page.top, TURF + 2, z + 1, 7, 1, 13, "paper");
-    for (let line = 0; line < 4; line++) model.box(page.x + page.text, TURF + 2, z + 3 + line * 3, line === 3 ? 3 : 5, 1, 1, "paper.42");
+  const andrews = new Set([0, 2, 4, 7]);
+  for (let i = 0; i < 9; i++) {
+    const [x, z] = [24 + (i % 3) * 2, 22 + Math.floor(i / 3) * 2];
+    model.box(x * B, TURF - 1, z * B, B, 1, B, "straw");
+    if (andrews.has(i)) andrew(model, x * B + 4, TURF, z * B + 4);
   }
-  warden(model, 13 * B - 2, TURF, 21 * B + 4, { to: "x" });
+  player(model, 27 * B + 4, TURF, 25 * B, { to: "-x", arms: "up", shirt: "red" });
+}
+
+export function animals(model: Model): void {
+  fence(model, 24 * B, TURF, 27 * B, "x", 6);
+  fence(model, 24 * B, TURF, 27 * B, "z", 3);
+  fence(model, 29 * B, TURF, 27 * B, "z", 3);
+  fence(model, 24 * B, TURF, 29 * B, "x", 6);
+  cow(model, 26 * B, TURF, 28 * B + 4, "x");
+  pig(model, 28 * B, TURF, 28 * B + 4, "x");
+  sheep(model, 11 * B, TURF, 12 * B + 4, "z");
+  chicken(model, 16 * B, TURF, 24 * B, "z");
+  chicken(model, 12 * B, TURF, 28 * B, "x");
+}
+
+/** The resource world: a pit in steps, with rails at its bottom. */
+export function quarry(model: Model): void {
+  const finds = [[16, 27, "sand"], [18, 25, "straw"], [18, 28, "red"], [20, 26, "diamond"], [22, 25, "dark"], [17, 29, "dark"], [21, 27, "leaf"]] as const;
+  for (const [x, z, ink] of finds) ore(model, x * B, (LEVEL - pitDepth(x, z) - 1) * B, z * B, ink);
+  const floor = TURF - PIT.steps * B;
+  rails(model, 21 * B, floor, 28 * B, "z", 2);
+  minecart(model, 21 * B, floor + 1, 28 * B + 3, "z");
+  player(model, 20 * B, floor, 29 * B, { arms: "up", tool: "pick", shirt: "red" });
+  chest(model, 15 * B, TURF, 27 * B, { to: "x" });
+}
+
+/** An open book on a lectern, in front of its shelves. */
+export function library(model: Model): void {
+  model.box(9 * B, TURF - 1, 19 * B, 4 * B, 1, 3 * B, planks);
+  for (const up of [0, 1]) for (let i = 0; i < 4; i++) bookshelf(model, (9 + i) * B, TURF + up * B, 18 * B);
+  lectern(model, 10 * B, TURF, 20 * B, "z");
+  player(model, 12 * B, TURF, 21 * B, { shirt: "water" });
 }
 
 export function jettyAndBoat(model: Model): void {
-  model.box(9 * B, TURF, 25 * B, 23, 1, 6, "wood.-8");
-  for (const along of [0, 10]) for (const across of [0, 5]) model.box(9 * B + along, TURF - 9, 25 * B + across, 1, 9, 1, "wood");
-  warden(model, 9 * B + 3, TURF + 1, 25 * B, { arms: "out" });
-  model.box(9 * B + 7, TURF + 7, 25 * B + 5, 1, 1, 9, "wood"); // the rod
-  model.box(9 * B + 7, TURF - 2, 25 * B + 14, 1, 10, 1, "white");
-  model.box(4 * B, TURF - 2, 22 * B, 6, 3, 14, "wood");
-  model.box(4 * B + 1, TURF, 22 * B + 1, 4, 1, 12, "wood.24");
-  model.box(4 * B + 1, TURF, 22 * B - 1, 4, 1, 1, "wood");
-  model.box(4 * B + 1, TURF, 23 * B + 8, 4, 1, 1, "wood");
-  model.box(4 * B, TURF + 1, 22 * B + 6, 6, 1, 1, "wood.-10");
+  model.box(8 * B, TURF, 25 * B, 5 * B, 1, B, planks);
+  for (const x of [8, 11]) model.box(x * B + 3, TURF - 2 * B, 25 * B + 3, 2, 2 * B, 2, "plank.10");
+  player(model, 8 * B + 5, TURF + 1, 25 * B + 4, { arms: "out", tool: "rod", shirt: "leaf" });
+  boat(model, 4 * B, TURF - 2, 21 * B, "z");
 }
 
+/** The first evening: a bed, a fire, and what else somebody needs. On the summit a banner. */
 export function campAndSummit(model: Model, heights: Heights): void {
-  const [x, z] = [3 * B + 4, 12 * B + 2];
-  const y = heights[3][12] * B;
-  for (let step = 0; step < 6; step++) model.box(x + step, y + step, z, 12 - step * 2, 1, 11, "cloth.-6");
-  model.box(x + 4, y, z + 10, 4, 4, 1, "dark");
-
-  const summit = highestColumn(heights);
-  const flag = [summit.x * B + 2, summit.height * B, summit.z * B + 2] as const;
-  post(model, ...flag, 13);
-  model.box(flag[0] + 1, flag[1] + 8, flag[2], 8, 5, 1, "straw");
+  const y = heights[4][12] * B;
+  bed(model, 6 * B - 4, y, 12 * B, "z");
+  craftingTable(model, 2 * B, y, 12 * B);
+  furnace(model, 2 * B, y, 13 * B, "x");
+  campfire(model, 4 * B - 4, y, 13 * B);
+  const { x, z, height } = highestColumn(heights);
+  const [poleX, foot, poleZ] = [x * B + 3, height * B, z * B + 3];
+  model.box(poleX + 3, foot, poleZ, 1, 2 * B + 4, 1, "wood.10").box(poleX - 1, foot + 2 * B + 4, poleZ, 9, 1, 1, "wood.10");
+  model.box(poleX, foot + 6, poleZ + 1, 7, 2 * B - 1, 1, (_i, j) => ((j - foot) % 8 < 3 ? "straw" : "red"));
 }
 
 function highestColumn(heights: Heights): { x: number; z: number; height: number } {
@@ -171,12 +147,12 @@ function highestColumn(heights: Heights): { x: number; z: number; height: number
   return highest;
 }
 
-/** A small island in the air. Its water falls into the lake. */
+/** A Skyblock island. Its water falls into the lake. */
 export function skyIsland(model: Model): void {
-  const [x, top, z, size] = [0, TURF + 11 * B, 23 * B, 5];
+  const [x, top, z, size] = [0, TURF + 10 * B, 23, 5];
   floatingLand(model, x, top, z, size);
-  oak(model, x + 9, top, z + 9, { radius: 6, trunk: 5, crown: 6 });
-  chest(model, x + 20, top, z + 6);
-  model.box(x + 14, top - 1, z + 3 * B, 5, 1, 2 * B, "water");
-  model.box(x + 14, TURF - 2, z + 5 * B, 5, top - TURF + 2, 2, "water.-20");
+  oak(model, x + 1, top, z + 1, { trunk: 2 });
+  chest(model, 4 * B, top, z * B + 2);
+  model.box(3 * B, top - 2, (z + 4) * B, B, 2, B, null).box(3 * B, top - 2, (z + 4) * B, B, 1, B, "water");
+  model.box(3 * B, TURF - 2, (z + 5) * B, B, top - TURF + 1, 2, "water.-20");
 }

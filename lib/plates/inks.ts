@@ -1,20 +1,21 @@
 /**
- * The colors of the drawings. Each ink is a CSS variable (`--i-grass`, see app/styles/themes.css) that every theme
- * works out from its own colors, so one drawing fits all themes, also those made by an admin.
+ * The colors of the drawings, after those of the game. Each ink is a CSS variable (`--i-grass`, see
+ * app/styles/themes.css) with one value for light themes and one for dark ones.
  */
 const INKS = [
   "grass", "leaf", "pine", "water", "lava", "soil", "sand", "path", "snow",
   "stone", "slate", "ore",
-  "wood", "straw", "claim", "roof", "wall", "glass", "iron", "cloth", "skin", "red", "paper", "white", "dark",
+  "wood", "plank", "straw", "glass", "iron", "cloth", "skin", "red", "paper", "white", "dark",
+  "diamond", "purple", "obsidian", "pink",
 ] as const;
 
 export type Ink = (typeof INKS)[number];
 
 /**
  * What a cube is made of: an ink, or an ink with a small step toward the shade ("wood.14") or the light ("wood.-8"),
- * in percent. "ghost" is a block that is only penciled in: it is drawn as an outline and hides nothing.
+ * in percent.
  */
-export type Material = Ink | `${Ink}.${number}` | "ghost";
+export type Material = Ink | `${Ink}.${number}`;
 
 /** The three faces of a cube that can be seen. */
 export const TOP = 0;
@@ -40,8 +41,8 @@ const PALE: ReadonlySet<string> = new Set<Ink>(["paper", "white", "snow"]);
 const PALE_SHARE = 0.55;
 
 /** The ink of a material without its step: "wood.14" is "wood". */
-export function inkOf(material: Material): Ink | "ghost" {
-  return material.split(".")[0] as Ink | "ghost";
+export function inkOf(material: Material): Ink {
+  return material.split(".")[0] as Ink;
 }
 
 /** The `fill` of a face, as CSS. */

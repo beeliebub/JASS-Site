@@ -214,10 +214,6 @@
     font-size: 1.125rem;
     line-height: 1.5;
   }
-
-  &.tone-neutral .pa {
-    stroke: color-mix(in oklab, var(--background) var(--day), var(--i-line));
-  }
 }
 
 .banner__text {

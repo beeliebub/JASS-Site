@@ -1,78 +1,84 @@
 import type { Material } from "../inks";
-import { LAND, meadow, pine } from "../parts/land";
-import { gooseWithLoaf, stall } from "../parts/market";
-import { warden } from "../parts/people";
-import { barrel, disc } from "../parts/things";
-import { scene } from "../scene";
-import { B, type Model } from "../voxel";
+import { awning, barrel, chest, melon, planks, pumpkin } from "../parts/blocks";
+import { LAND, meadow } from "../parts/land";
+import { villager } from "../parts/mobs";
+import { player } from "../parts/people";
+import type { Scene } from "../scene";
+import { B, hash, type Model } from "../voxel";
 
-/** Business is good. One customer doesn't pay. */
-export const market = scene({
-  build() {
-    const model = meadow(9, 9, 8);
-    const [x, z, width] = [B, B, 36];
-    stall(model, x, LAND, z, { width, goods: ["red", "leaf", "ore"] });
-    warden(model, x + 19, LAND, z + 9, { arms: "wave" });
-    warden(model, x + 3, LAND, 6 * B + 3, { hat: null, shirt: "water", arms: "wave", to: "x" });
-    gooseWithLoaf(model, 6 * B + 2, LAND, 7 * B - 2);
-    return { model, points: {} };
-  },
-});
-
-/** Every step is higher than the one before. */
-export const ranks = scene({
-  build() {
-    const model = meadow(9, 9, 10);
-    const steps: { rise: number; ink: Material }[] = [
-      { rise: 2, ink: "soil" }, { rise: 3, ink: "wood.10" }, { rise: 5, ink: "slate" }, { rise: 8, ink: "white.8" }, { rise: 12, ink: "straw" },
-    ];
-    let top = LAND;
-    let front = 7 * B + 1;
-    for (const { rise, ink } of steps) {
-      top += rise;
-      front -= 7;
-      model.box(2 * B, LAND, 4, 4 * B + 2, top - LAND, front + 7 - 4, ink);
-    }
-    model.box(4 * B, top, 7, 1, 17, 1, "wood");
-    model.box(4 * B + 1, top + 9, 7, 10, 7, 1, "red");
-    model.box(4 * B + 9, top + 11, 7, 2, 3, 1, null);
-    warden(model, 3 * B + 5, LAND + 10, 4 * B + 2, { arms: "up", pack: true });
-    pine(model, 8 * B - 2, LAND, 2 * B, { tiers: 3, radius: 5, trunk: 3 });
-    return { model, points: {} };
-  },
-});
-
-/** The wheel has taken everything but the hat. */
-export const casino = scene({
-  build() {
-    const model = meadow(9, 9, 8);
-    const [x, z] = [3 * B + 3, 3 * B + 3];
-    disc(model, [x, LAND, z], 6, 5, "y", "wood.14");
-    disc(model, [x, LAND + 5, z], 17, 3, "y", "wood");
-    disc(model, [x, LAND + 8, z], 17, 1, "y", (fromMiddle, across, up) => wheel(fromMiddle, across, up));
-    disc(model, [x, LAND + 9, z], 17, 1, "y", (fromMiddle) => (fromMiddle > 15.4 ? "wood.-10" : null));
-    disc(model, [x, LAND + 9, z], 3, 3, "y", "straw");
-    model.box(x + 8, LAND + 9, z + 7, 2, 2, 2, "white");
-    ([["red", 3], ["water", 5], ["red", 2]] as const).forEach(([ink, chips], pile) => {
-      for (let chip = 0; chip < chips; chip++) disc(model, [7 * B + 3, LAND + chip * 2, B + 1 + pile * 10], 4, 2, "y", chip % 2 ? "white" : ink);
-    });
-    inABarrel(model, 6 * B + 3, LAND, 7 * B);
-    return { model, points: {} };
-  },
-});
-
-function wheel(fromMiddle: number, across: number, up: number): Material {
-  const turn = ((Math.atan2(up, across) / Math.PI + 1) / 2) * 16;
-  if (fromMiddle < 7) return "wood.-16";
-  return Math.floor(turn) % 2 ? "red" : "dark";
+/** A stall as in a village: fence posts, a counter, wool above it, and a villager who trades. */
+export function stall(model: Model, x: number, y: number, z: number, cloth: Material, goods: readonly ((model: Model, x: number, y: number, z: number) => void)[]): void {
+  for (const a of [0, 3]) for (const b of [0, 2]) model.box((x + a) * B + 3, y, (z + b) * B + 3, 2, 3 * B, 2, "plank.6");
+  model.box(x * B, y, (z + 2) * B, 4 * B, B, B, planks);
+  goods.forEach((put, i) => put(model, (x + i) * B, y + B, (z + 2) * B));
+  awning(model, x * B, y + 3 * B, z * B, 4, 3, cloth);
 }
 
-function inABarrel(model: Model, x: number, y: number, z: number): void {
-  for (const leg of [-2, 1]) model.box(x + leg, y, z - 1, 1, 3, 2, "skin");
-  barrel(model, x, y + 2, z, 4, 8);
-  model.box(x - 1, y + 10, z - 1, 3, 4, 2, "skin");
-  for (const arm of [-3, 3]) model.box(x + arm, y + 10, z - 1, 1, 6, 2, "skin");
-  model.box(x - 3, y + 10, z - 1, 7, 2, 2, "skin");
-  model.box(x - 2, y + 14, z - 2, 5, 1, 4, "straw");
-  model.box(x - 1, y + 15, z - 1, 3, 2, 2, "straw");
+const fruit = (ink: Material) => (model: Model, x: number, y: number, z: number): void => {
+  model.box(x, y, z, B, 3, B, "wood.10").box(x + 1, y + 2, z + 1, 6, 1, 6, (i, _j, k) => (hash(i, k) < 0.6 ? ink : "wood.40"));
+};
+
+export const market: Scene = {
+  build() {
+    const model = meadow(7, 7, 7, (_x, z) => (z === 4 || z === 5 ? "path" : "grass"));
+    stall(model, 1, LAND, 1, "red", [fruit("red"), fruit("ore"), () => undefined, melon]);
+    villager(model, 5 * B + 5, LAND, 3 * B + 4, "z");
+    player(model, 5 * B + 5, LAND, 5 * B + 6, { to: "-z", arms: "out", shirt: "red" });
+    model.box(5 * B + 7, LAND + 11, 5 * B, 2, 3, 2, "leaf.-30");
+    barrel(model, 0, LAND, 3 * B);
+    pumpkin(model, 0, LAND, 5 * B);
+    pumpkin(model, 6 * B, LAND, 0);
+    return { model };
+  },
+};
+
+/** Every step is worth more than the one before. */
+export const ranks: Scene = {
+  build() {
+    const model = meadow(7, 7, 9);
+    const steps: readonly Material[] = ["pink.24", "iron.-20", "straw", "leaf.-14", "diamond"];
+    steps.forEach((ink, i) => {
+      for (let up = 0; up <= i; up++) model.box(2 * B, LAND + up * B, (5 - i) * B, 3 * B, B, B, (x, y, z) => (x % B === 0 || y % B === 0 || (z % B === 0) ? shadeOf(ink) : ink));
+    });
+    const top = LAND + 5 * B;
+    player(model, 3 * B + 4, top, B + 4, { arms: "up", shirt: "red" });
+    chest(model, 5 * B, LAND, 4 * B);
+    return { model };
+  },
+};
+
+function shadeOf(ink: Material): Material {
+  const [name, step] = ink.split(".");
+  return `${name}.${Number(step ?? 0) + 12}` as Material;
+}
+
+/** The roulette board of the server: a ring of red and black wool with one green field. The snowball runs on it. */
+export const casino: Scene = {
+  build() {
+    const model = meadow(8, 8, 6, (x, z) => (x > 0 && z > 0 && x < 7 && z < 7 ? "plank" : "grass"));
+    const [middle, y] = [4 * B, LAND + 6];
+    for (let x = 6; x < 58; x++) {
+      for (let z = 6; z < 58; z++) {
+        const ink = onBoard(x - middle + 0.5, z - middle + 0.5);
+        if (ink) model.box(x, y, z, 1, 2, 1, ink);
+      }
+    }
+    model.box(middle - 4, LAND, middle - 4, 8, 6, 8, "wood.20");
+    model.box(middle + 3, y + 2, middle + 18, 2, 2, 2, "white");
+    player(model, 7 * B + 4, LAND, 4 * B, { to: "-x", arms: "out", shirt: "red" });
+    return { model };
+  },
+};
+
+/** 37 fields on the outside, three rings of terracotta for the dozens, and red and black in the middle. */
+function onBoard(across: number, forward: number): Material | null {
+  const fromMiddle = Math.hypot(across, forward);
+  if (fromMiddle > 25) return null;
+  const turn = Math.atan2(forward, across) / (2 * Math.PI) + 0.5;
+  if (fromMiddle > 15) {
+    const field = Math.floor(turn * 37);
+    return field === 34 ? "leaf.-20" : field % 2 ? "red" : "dark";
+  }
+  if (fromMiddle > 9) return (["slate", "straw.10", "ore"] as const)[Math.floor(turn * 3) % 3];
+  return turn < 0.5 ? "red" : "dark";
 }

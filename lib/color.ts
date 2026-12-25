@@ -37,15 +37,3 @@ export function contrast(one: string, other: string): number {
 export function moreReadable(field: string, one: string, other: string): string {
   return contrast(field, one) >= contrast(field, other) ? one : other;
 }
-
-/** Where a color stands on the wheel, in degrees as in OKLCH: red 30, green 140, blue 260. */
-export function hueOf(hex: string): number {
-  const [r, g, b] = linear(parseHex(hex) ?? { r: 0, g: 0, b: 0 });
-  const [l, m, s] = [
-    Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b),
-    Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b),
-    Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b),
-  ];
-  const degrees = (Math.atan2(0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s) * 180) / Math.PI;
-  return (degrees + 360) % 360;
-}

@@ -24,7 +24,7 @@ export function FeatureCard({ id, number, plate, heading: Heading, kind, title, 
   return (
     <li id={id} className="entry">
       <div className="entry__plate">
-        <Plate name={plate} marks />
+        <Plate name={plate} />
       </div>
       <div className="entry__words">
         <Heading className="entry__title">

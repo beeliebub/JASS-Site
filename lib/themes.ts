@@ -1,6 +1,6 @@
 /** Themes and tones. Free of Prisma, because the browser uses this too. The colors of the built-in themes are in app/styles/themes.css. */
 
-import { hueOf, luminance, moreReadable } from "@/lib/color";
+import { luminance, moreReadable } from "@/lib/color";
 
 /** Stored with pages and in visitors' browsers, so the ids outlive the names people read. */
 export const THEME_IDS = ["parchment", "obsidian", "deepslate", "end", "redstone"] as const;
@@ -59,15 +59,12 @@ const DAY_FROM = 0.18;
 export function themeVariables(colors: ThemeColors): Record<string, string> {
   const day = luminance(colors.background) > DAY_FROM;
   const ink = (field: string) => moreReadable(field, colors.background, colors.foreground);
-  const hue = hueOf(colors.primary);
   return {
     ...Object.fromEntries(CUSTOM_THEME_TOKEN_FIELDS.map((field) => [CUSTOM_THEME_TOKEN_TO_CSS_VAR[field], colors[field]])),
     "color-scheme": day ? "light" : "dark",
     "--day": day ? "100%" : "0%",
     "--on-info": ink(colors.info),
     "--on-danger": ink(colors.danger),
-    // The meadows of the drawings have the main color. In blue they would look like a second lake.
-    ...(hue >= 200 && hue <= 290 ? { "--meadow": colors.online } : {}),
   };
 }
 

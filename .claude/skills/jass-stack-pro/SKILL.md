@@ -213,8 +213,8 @@ what to do next.
   for layout in admin pages. Never name a class like a Tailwind utility.
 - The rules of the design: no rounded corners, shadows or blur; black boxes are actions, pointed signs lead
   somewhere; color never carries meaning alone. Never hardcode a color, reference a token.
-- Drawings are isometric scenes built in code (`lib/plates/scenes`). The server draws them once and keeps
-  them in memory. A drawing with words at its edge (`marks`) needs its width from the element around it.
+- Drawings are isometric scenes built in code (`lib/plates/scenes`). Everything in them exists in Minecraft or
+  on the server, with the shape, size and colors it has there. The server draws them once and keeps them in memory.
 
 ## Uploads
 
