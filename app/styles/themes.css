@@ -104,22 +104,71 @@
   color-scheme: dark;
   --day: 0%;
 
-  --background: #260e0b;
-  --surface: #351612;
-  --surface-2: #46211b;
-  --border: rgba(250, 232, 226, 0.18);
-  --border-strong: #a1766c;
-  --foreground: #faece7;
-  --muted: #d3aaa1;
-  --primary: #ff8068;
-  --primary-foreground: #240804;
-  --primary-hover: #ff9c88;
-  --accent: #f8c53d;
-  --accent-foreground: #1f1602;
-  --danger: #ff7ba6;
+  --background: #220303;
+  --surface: #360706;
+  --surface-2: #4e0c0a;
+  --border: rgba(255, 196, 186, 0.2);
+  --border-strong: #b5605a;
+  --foreground: #fff0ed;
+  --muted: #e6aca5;
+  --primary: #ff7565;
+  --primary-foreground: #230202;
+  --primary-hover: #ff998c;
+  --accent: #ff2f1a;
+  --accent-foreground: #170101;
+  --danger: #ff8bb8;
   --info: #8ac0f4;
   --online: #8fd98f;
-  --offline: #ab8f88;
+  --offline: #b98f8a;
+}
+
+/*
+ * "Your color": everything is mixed from the one color a visitor picked.
+ * lib/theme-script.ts sets --own and the three that belong to it, and makes
+ * sure that --own-deep can be read on light paper and --own-bright on dark.
+ */
+[data-theme="own-day"] {
+  color-scheme: light;
+  --day: 100%;
+
+  --background: color-mix(in oklab, var(--own) 7%, #fcfdfb);
+  --surface: color-mix(in oklab, var(--own) 13%, #f7f9f5);
+  --surface-2: color-mix(in oklab, var(--own) 22%, #f0f3ed);
+  --border: rgba(18, 23, 15, 0.18);
+  --border-strong: color-mix(in oklab, var(--own-deep) 35%, #6c726b);
+  --foreground: color-mix(in oklab, var(--own-deep) 16%, #0d100d);
+  --muted: color-mix(in oklab, var(--own-deep) 25%, #424841);
+  --primary: var(--own-deep);
+  --primary-foreground: #ffffff;
+  --primary-hover: color-mix(in oklab, var(--own-deep) 78%, #000000);
+  --accent: var(--own);
+  --accent-foreground: var(--own-ink);
+  --danger: #b92d18;
+  --info: #165e9c;
+  --online: #13743f;
+  --offline: #667060;
+}
+
+[data-theme="own-night"] {
+  color-scheme: dark;
+  --day: 0%;
+
+  --background: color-mix(in oklab, var(--own-deep) 34%, #0a0d0c);
+  --surface: color-mix(in oklab, var(--own-deep) 42%, #101413);
+  --surface-2: color-mix(in oklab, var(--own-deep) 54%, #161b19);
+  --border: rgba(238, 240, 238, 0.18);
+  --border-strong: color-mix(in oklab, var(--own-bright) 45%, #7f8582);
+  --foreground: color-mix(in oklab, var(--own-bright) 8%, #f4f6f3);
+  --muted: color-mix(in oklab, var(--own-bright) 25%, #b9bfba);
+  --primary: color-mix(in oklab, var(--own-bright) 72%, #ffffff);
+  --primary-foreground: #0a0c0b;
+  --primary-hover: color-mix(in oklab, var(--own-bright) 50%, #ffffff);
+  --accent: var(--own-bright);
+  --accent-foreground: #0a0c0b;
+  --danger: #ff8a76;
+  --info: #7fc3f2;
+  --online: #76d393;
+  --offline: #949d97;
 }
 
 /*
@@ -172,4 +221,5 @@
   --i-purple: color-mix(in oklab, #a77fe0 var(--day), #9068cc);
   --i-obsidian: color-mix(in oklab, #43345f var(--day), #392c55);
   --i-pink: color-mix(in oklab, #f2aaa4 var(--day), #d48a86);
+  --i-lime: color-mix(in oklab, #c3ec2f var(--day), #abd334);
 }

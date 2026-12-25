@@ -12,15 +12,20 @@ export const THEMES: Record<ThemeId, { label: string; description: string }> = {
   obsidian: { label: "Nightfall", description: "The same at night. Shown first on devices that are set to dark." },
   deepslate: { label: "Deepslate", description: "Dark blue-gray with copper." },
   end: { label: "The End", description: "Deep purple with pale yellow." },
-  redstone: { label: "Redstone", description: "Dark red-brown with glowing red and torchlight." },
+  redstone: { label: "Redstone", description: "Deep red, lit by glowing redstone." },
 };
 
 /** What somebody sees who has never chosen a theme: it follows their device. */
 export const DAY_THEME: ThemeId = "parchment";
 export const NIGHT_THEME: ThemeId = "obsidian";
 
+/** "Your color": a theme made from the one color a visitor picks. Light or dark like the theme they had before. */
+export const OWN_DAY_THEME = "own-day";
+export const OWN_NIGHT_THEME = "own-night";
+
 export const STORAGE_KEY_THEME = "jass.theme";
-export const STORAGE_KEY_ACCENT = "jass.accent";
+/** The color a visitor picked last. It is kept while they have another theme, and only counts with one of the two above. */
+export const STORAGE_KEY_COLOR = "jass.accent";
 
 /** The fields of a theme an admin made, and what each is called in the styles. */
 export const CUSTOM_THEME_TOKEN_TO_CSS_VAR = {

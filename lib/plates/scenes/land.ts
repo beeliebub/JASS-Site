@@ -53,9 +53,10 @@ export const border: Scene = {
     chest(model, 6 * B, top, 2 * B);
     model.blocks(1, 1, 5, 1, 4, 1, null);
     model.blocks(1, 1, 5, 7, 2, 1, null);
-    model.blocks(6, 1, 5, 1, 3, 1, null);
+    model.blocks(4, 1, 5, 3, 3, 1, null);
+    model.blocks(5, 1, 4, 1, 3, 1, null);
     torch(model, 3 * B, B, 5 * B + 1);
-    player(model, 5 * B, B, 5 * B + 4, { arms: "out", tool: "pick", shirt: "purple" });
+    player(model, 5 * B + 3, B, 5 * B + 4, { to: "-z", arms: "out", tool: "pick", shirt: "purple" });
     player(model, 7 * B + 4, top, 3 * B, { arms: "down", shirt: "red" });
     for (const [x, y, z] of [[0, 0, 4], [1, 0, 3], [0, 0, 3], [0, 1, 3]]) model.box(x * B, top + y * B, z * B, B, B, B, cobble);
     flower(model, 4, top, 1, "red");
@@ -71,13 +72,13 @@ export const spawn: Scene = {
     bellTower(model, 2, LAND, 2);
     sign(model, 5 * B, LAND, 2 * B, "z", 2);
     sign(model, B, LAND, 5 * B, "z", 2);
-    for (const [x, z] of [[0, 0], [6, 0]]) {
+    for (const [x, z] of [[0, 6], [6, 0]]) {
       model.box(x * B + 3, LAND, z * B + 3, 2, 2 * B, 2, "plank.6");
       lantern(model, x * B + 3, LAND + 2 * B, z * B + 3);
     }
     player(model, 4 * B, LAND, 5 * B + 4, { arms: "up", shirt: "red" });
     player(model, 5 * B + 4, LAND, 4 * B, { walks: true, shirt: "leaf" });
-    flower(model, 0, LAND, 6, "red");
+    flower(model, 0, LAND, 0, "red");
     flower(model, 6, LAND, 6, "straw");
     return { model };
   },

@@ -105,7 +105,8 @@ function holdTool(box: Box, tool: Tool, metal: Material, { across, up, forward }
       break;
     case "shovel":
       part(0, 0, 7, 1, "wood");
-      part(7, -1, 3, 3, metal);
+      part(6, -1, 3, 3, metal);
+      part(9, 0, 1, 1, metal);
       break;
     case "sword":
       part(0, 0, 2, 1, "wood");

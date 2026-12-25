@@ -1,8 +1,9 @@
 import type { Material } from "./inks";
 
 /**
- * What a drawing is built from: small cubes, eight along each edge of a block, so that one is two pixels of the game. All measurements in the scenes are in
- * small cubes. `x` runs to the lower right of the picture, `z` to the lower left, `y` up.
+ * What a drawing is built from: small cubes, eight along each edge of a block, so that one is two pixels of the game.
+ * All measurements in the scenes are in small cubes. `x` runs to the lower right of the picture, `z` to the lower left,
+ * `y` up.
  */
 export const B = 8;
 

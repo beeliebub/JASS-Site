@@ -94,7 +94,7 @@ export function pathsAndBridge(model: Model): void {
 
 /** Position in blocks, and the size. */
 const SPRUCE_TREES = [
-  [1, 9, "tall"], [14, 10, "small"], [14, 2, "tall"], [11, 2, "middle"], [15, 6, "small"], [1, 20, "small"], [2, 1, "small"],
+  [1, 9, "tall"], [14, 10, "small"], [14, 2, "tall"], [11, 2, "middle"], [15, 6, "small"], [1, 20, "small"],
 ] as const;
 
 export function trees(model: Model, heights: Heights): void {

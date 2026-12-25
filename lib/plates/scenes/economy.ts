@@ -6,11 +6,11 @@ import { player } from "../parts/people";
 import type { Scene } from "../scene";
 import { B, hash, type Model } from "../voxel";
 
-/** A stall as in a village: fence posts, a counter, wool above it, and a villager who trades. */
+/** A stall as in a village: four fence posts with wool on top, and between those in front a counter for two kinds of goods. */
 export function stall(model: Model, x: number, y: number, z: number, cloth: Material, goods: readonly ((model: Model, x: number, y: number, z: number) => void)[]): void {
   for (const a of [0, 3]) for (const b of [0, 2]) model.box((x + a) * B + 3, y, (z + b) * B + 3, 2, 3 * B, 2, "plank.6");
-  model.box(x * B, y, (z + 2) * B, 4 * B, B, B, planks);
-  goods.forEach((put, i) => put(model, (x + i) * B, y + B, (z + 2) * B));
+  model.box((x + 1) * B, y, (z + 2) * B, 2 * B, B, B, planks);
+  goods.forEach((put, i) => put(model, (x + 1 + i) * B, y + B, (z + 2) * B));
   awning(model, x * B, y + 3 * B, z * B, 4, 3, cloth);
 }
 
@@ -21,13 +21,14 @@ const fruit = (ink: Material) => (model: Model, x: number, y: number, z: number)
 export const market: Scene = {
   build() {
     const model = meadow(7, 7, 7, (_x, z) => (z === 4 || z === 5 ? "path" : "grass"));
-    stall(model, 1, LAND, 1, "red", [fruit("red"), fruit("ore"), () => undefined, melon]);
+    stall(model, 1, LAND, 1, "red", [fruit("red"), fruit("ore")]);
     villager(model, 5 * B + 5, LAND, 3 * B + 4, "z");
     player(model, 5 * B + 5, LAND, 5 * B + 6, { to: "-z", arms: "out", shirt: "red" });
     model.box(5 * B + 7, LAND + 11, 5 * B, 2, 3, 2, "leaf.-30");
     barrel(model, 0, LAND, 3 * B);
     pumpkin(model, 0, LAND, 5 * B);
     pumpkin(model, 6 * B, LAND, 0);
+    melon(model, 6 * B, LAND, B);
     return { model };
   },
 };
@@ -56,15 +57,14 @@ function shadeOf(ink: Material): Material {
 export const casino: Scene = {
   build() {
     const model = meadow(8, 8, 6, (x, z) => (x > 0 && z > 0 && x < 7 && z < 7 ? "plank" : "grass"));
-    const [middle, y] = [4 * B, LAND + 6];
+    const [middle, y] = [4 * B, LAND];
     for (let x = 6; x < 58; x++) {
       for (let z = 6; z < 58; z++) {
         const ink = onBoard(x - middle + 0.5, z - middle + 0.5);
         if (ink) model.box(x, y, z, 1, 2, 1, ink);
       }
     }
-    model.box(middle - 4, LAND, middle - 4, 8, 6, 8, "wood.20");
-    model.box(middle + 3, y + 2, middle + 18, 2, 2, 2, "white");
+    model.box(middle + 4, y + 2, middle + 18, 2, 2, 2, "white");
     player(model, 7 * B + 4, LAND, 4 * B, { to: "-x", arms: "out", shirt: "red" });
     return { model };
   },
@@ -74,10 +74,11 @@ export const casino: Scene = {
 function onBoard(across: number, forward: number): Material | null {
   const fromMiddle = Math.hypot(across, forward);
   if (fromMiddle > 25) return null;
-  const turn = Math.atan2(forward, across) / (2 * Math.PI) + 0.5;
+  // The green field is where the row of red and black begins again. It lies on the left, where nobody stands before it.
+  const turn = (Math.atan2(forward, across) / (2 * Math.PI) + 0.611) % 1;
   if (fromMiddle > 15) {
     const field = Math.floor(turn * 37);
-    return field === 34 ? "leaf.-20" : field % 2 ? "red" : "dark";
+    return field === 36 ? "leaf" : field % 2 ? "red" : "dark";
   }
   if (fromMiddle > 9) return (["slate", "straw.10", "ore"] as const)[Math.floor(turn * 3) % 3];
   return turn < 0.5 ? "red" : "dark";

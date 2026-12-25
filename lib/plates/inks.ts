@@ -6,7 +6,7 @@ const INKS = [
   "grass", "leaf", "pine", "water", "lava", "soil", "sand", "path", "snow",
   "stone", "slate", "ore",
   "wood", "plank", "straw", "glass", "iron", "cloth", "skin", "red", "paper", "white", "dark",
-  "diamond", "purple", "obsidian", "pink",
+  "diamond", "purple", "obsidian", "pink", "lime",
 ] as const;
 
 export type Ink = (typeof INKS)[number];

@@ -1,5 +1,5 @@
 import {
-  bed, boat, bookshelf, campfire, chest, craftingTable, enchantingTable, fence, furnace, hay, lantern, lectern, melon, minecart, netherPortal,
+  bed, boat, bookshelf, campfire, chest, craftingTable, enchantingTable, fence, furnace, hay, lamp, lantern, lectern, lever, melon, minecart, netherPortal,
   ore, planks, pumpkin, rails, sign, stoneBricks,
 } from "../../parts/blocks";
 import { gem } from "../../parts/items";
@@ -10,7 +10,6 @@ import { B, type Model } from "../../voxel";
 import { stall } from "../economy";
 import { andrew } from "../games";
 import { bellTower, house } from "../land";
-import { lamp, lever } from "../notices";
 import { type Heights, LEDGE, LEVEL, PIT, pitDepth, TURF } from "./land";
 
 /** The square in the middle, with an enchanting table between its bookshelves. */
@@ -22,7 +21,7 @@ export function enchantingSquare(model: Model): void {
   }
   enchantingTable(model, 15 * B, TURF, 16 * B);
   player(model, 16 * B + 4, TURF, 18 * B + 4, { arms: "out", shirt: "red" });
-  gem(model, 16 * B + 5, TURF + 11, 19 * B + 1);
+  gem(model, 16 * B + 5, TURF + 8, 19 * B + 1);
 }
 
 /** The path ends at a portal, and up on the mountain somebody has made a fire. */
@@ -64,14 +63,14 @@ export function lampsAndLevers(model: Model): void {
   model.box(x * B, TURF, z * B, 3 * B, 2 * B, B, stoneBricks);
   [true, true, false].forEach((on, i) => {
     lamp(model, (x + i) * B, TURF + B, z * B, on);
-    lever(model, (x + i) * B + 2, TURF + 1, (z + 1) * B, on);
+    lever(model, (x + i) * B + 2, TURF + 2, (z + 1) * B, on);
   });
 }
 
 export function marketPlace(model: Model): void {
   model.box(20 * B, TURF - 1, 17 * B, 9 * B, 1, 2 * B, "path");
   stall(model, 19, TURF, 14, "red", [pumpkin, melon]);
-  stall(model, 24, TURF, 14, "water", [hay, () => undefined, pumpkin]);
+  stall(model, 24, TURF, 14, "water", [hay, pumpkin]);
   villager(model, 22 * B + 4, TURF, 18 * B, "z");
   villager(model, 26 * B + 4, TURF, 18 * B, "z", "purple.30");
   player(model, 20 * B + 4, TURF, 18 * B + 4, { to: "x", arms: "out", shirt: "water" });
@@ -85,7 +84,7 @@ export function whackAnAndrew(model: Model): void {
     model.box(x * B, TURF - 1, z * B, B, 1, B, "straw");
     if (andrews.has(i)) andrew(model, x * B + 4, TURF, z * B + 4);
   }
-  player(model, 27 * B + 4, TURF, 25 * B, { to: "-x", arms: "up", shirt: "red" });
+  player(model, 28 * B + 4, TURF, 25 * B, { to: "-x", arms: "up", shirt: "red" });
 }
 
 export function animals(model: Model): void {

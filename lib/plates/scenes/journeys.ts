@@ -49,6 +49,8 @@ export const moon: Scene = {
       const [a, b] = [(i - x) >> 2, (j - y) >> 2];
       return CRATERS.has(`${a}${b}`) ? "white.22" : hash(a, b, 8) < 0.3 ? "white.8" : "white";
     });
+    // The moon hangs above the last row of cubes. Without that row its shadow falls on nothing.
+    model.box(0, 0, 0, 7 * B, LAND, 1, null);
     bed(model, B, LAND, 3 * B, "x");
     torch(model, 3 * B + 4, LAND, 3 * B + 1);
     player(model, 3 * B, LAND, 5 * B + 4, { to: "x", arms: "up", tool: "sword", shirt: "red" });
@@ -67,8 +69,8 @@ export const quest: Scene = {
     model.box(0, 2 * B, 0, 2 * B, B, 7 * B, "water").box(0, 3 * B - 1, 0, 2 * B, 1, 7 * B, null);
     const top = 3 * B;
     model.blocks(2, 1, 4, 3, 2, 3, null);
-    chest(model, 3 * B, B, 5 * B, { open: true });
-    for (const [a, ink] of [[1, "straw"], [4, "diamond"]] as const) drop(model, 3 * B + a, B + 4, 5 * B + 3, ink, 2);
+    chest(model, 2 * B, B, 5 * B, { open: true });
+    for (const [a, ink] of [[1, "straw"], [4, "diamond"]] as const) drop(model, 2 * B + a, B + 4, 5 * B + 3, ink, 2);
     player(model, 6 * B, top, 5 * B, { to: "-x", arms: "out", tool: "shovel", shirt: "red" });
     player(model, 4 * B, top, 2 * B, { arms: "both", shirt: "leaf" });
     treasureMap(model, 4 * B - 4, top + 6, 2 * B + 5);

@@ -1,4 +1,4 @@
-import { DAY_THEME, NIGHT_THEME, STORAGE_KEY_ACCENT, STORAGE_KEY_THEME } from "@/lib/themes";
+import { DAY_THEME, NIGHT_THEME, OWN_DAY_THEME, OWN_NIGHT_THEME, STORAGE_KEY_COLOR, STORAGE_KEY_THEME } from "@/lib/themes";
 
 /** Sent to the window whenever a visitor has chosen something else. */
 export const THEME_CHOSEN = "jass:theme";
@@ -14,23 +14,33 @@ export const THEME_CHOSEN = "jass:theme";
  * themes there are is read from <html data-themes="…">. What the browser has
  * stored is checked before use; a theme that no longer exists counts as no choice.
  *
- * The number 0.179 is the brightness at which black and white text are equally
- * easy to read (see `luminance` in lib/color.ts).
+ * From a color somebody picked it works out what the themes "own-day" and
+ * "own-night" in app/styles/themes.css are made of: `--own`, the ink that is
+ * read best on it, and two versions that can be read as text, a deeper one on
+ * light paper and a brighter one on dark. The brightness is that of `luminance`
+ * in lib/color.ts; at 0.179 black and white text are equally easy to read.
  */
 export const THEME_SCRIPT = `(function(){
 var root=document.documentElement,night=matchMedia("(prefers-color-scheme: dark)");
 function stored(key){try{return localStorage.getItem(key)}catch(e){return null}}
 function apply(){
-var theme=stored("${STORAGE_KEY_THEME}"),color=stored("${STORAGE_KEY_ACCENT}"),style=root.style;
-root.dataset.theme=theme&&(root.dataset.themes||"").split(" ").indexOf(theme)>-1?theme:night.matches?"${NIGHT_THEME}":"${DAY_THEME}";
-["--primary","--primary-hover","--primary-foreground"].forEach(function(name){style.removeProperty(name)});
-if(!/^#[0-9a-f]{6}$/i.test(color||""))return;
-var light=[.2126,.7152,.0722].reduce(function(sum,weight,i){
-var part=parseInt(color.substr(1+2*i,2),16)/255;
-return sum+weight*(part<=.04045?part/12.92:Math.pow((part+.055)/1.055,2.4))},0);
-style.setProperty("--primary",color);
-style.setProperty("--primary-hover","color-mix(in oklab, "+color+" 82%, var(--foreground))");
-style.setProperty("--primary-foreground",light>.179?"#000000":"#ffffff");
+var theme=stored("${STORAGE_KEY_THEME}"),color=stored("${STORAGE_KEY_COLOR}"),own=/^#[0-9a-f]{6}$/i.test(color||"");
+if(own)mix(color);
+var known=(root.dataset.themes||"").split(" ").concat(own?["${OWN_DAY_THEME}","${OWN_NIGHT_THEME}"]:[]);
+root.dataset.theme=theme&&known.indexOf(theme)>-1?theme:night.matches?"${NIGHT_THEME}":"${DAY_THEME}";
+}
+function mix(color){
+var parts=[1,3,5].map(function(i){return parseInt(color.substr(i,2),16)}),style=root.style;
+function light(c){return[.2126,.7152,.0722].reduce(function(sum,weight,i){
+var part=c[i]/255;
+return sum+weight*(part<=.04045?part/12.92:Math.pow((part+.055)/1.055,2.4))},0)}
+function toward(end,enough){var c=parts;
+while(!enough(light(c)))c=c.map(function(part){return part+(end-part)*.05});
+return"rgb("+c.map(Math.round).join(" ")+")"}
+style.setProperty("--own",color);
+style.setProperty("--own-ink",light(parts)>.179?"#000000":"#ffffff");
+style.setProperty("--own-deep",toward(0,function(l){return l<.1}));
+style.setProperty("--own-bright",toward(255,function(l){return l>.32}));
 }
 apply();
 night.addEventListener("change",apply);

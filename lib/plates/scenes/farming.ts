@@ -16,7 +16,7 @@ export const efficacy: Scene = {
     hay(model, 7 * B, LAND, 0);
     hay(model, 6 * B, LAND, 0);
     hay(model, 7 * B, LAND + B, 0);
-    shortGrass(model, 7, LAND, 6);
+    shortGrass(model, 7, LAND, 4);
     return { model };
   },
 };
@@ -25,14 +25,14 @@ export const efficacy: Scene = {
 export const kitchen: Scene = {
   build() {
     const model = meadow(7, 7, 6);
-    furnace(model, B, LAND, 0);
+    barrel(model, B, LAND, 0);
+    barrel(model, B, LAND + B, 0);
     furnace(model, 2 * B, LAND, 0);
-    craftingTable(model, 3 * B, LAND, 0);
-    barrel(model, 4 * B, LAND, 0);
-    barrel(model, 4 * B, LAND + B, 0);
+    furnace(model, 3 * B, LAND, 0);
+    craftingTable(model, 4 * B, LAND, 0);
     cauldron(model, 0, LAND, 2 * B);
     campfire(model, 3 * B, LAND, 3 * B);
-    for (const [a, b] of [[1, 1], [5, 5]]) model.box(3 * B + a, LAND + 4, 3 * B + b, 2, 1, 2, "pink.20");
+    for (const [a, b] of [[0, 5], [5, 0]]) model.box(3 * B + a, LAND + 3, 3 * B + b, 3, 1, 3, "pink.14");
     player(model, 5 * B + 4, LAND, 3 * B + 4, { to: "-x", arms: "out", shirt: "white.10" });
     player(model, 2 * B, LAND, 5 * B + 4, { to: "x", shirt: "leaf" });
     chicken(model, 5 * B + 4, LAND, 6 * B, "z");
@@ -51,7 +51,7 @@ export const creatures: Scene = {
     chicken(model, 2 * B, LAND, 6 * B + 5, "x");
     chicken(model, 3 * B + 4, LAND, 7 * B + 2, "z");
     player(model, 6 * B + 6, LAND, 5 * B, { arms: "out", shirt: "red" });
-    model.box(6 * B + 9, LAND + 9, 5 * B + 5, 1, 4, 1, "straw").box(6 * B + 8, LAND + 12, 5 * B + 5, 3, 2, 1, "straw");
+    for (const [stalk, height] of [[0, 3], [1, 5], [2, 4]]) model.box(6 * B + 8 + stalk, LAND + 6, 5 * B + 6, 1, 4, 1, "leaf.-10").box(6 * B + 8 + stalk, LAND + 10, 5 * B + 6, 1, height, 1, "straw");
     return { model };
   },
 };

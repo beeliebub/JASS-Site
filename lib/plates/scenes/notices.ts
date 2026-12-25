@@ -1,11 +1,12 @@
 import {
-  bookshelf, chest, itemFrame, lantern, lectern, minecart, planks, rails, sign, sprite, stoneBricks, wallSign,
+  bookshelf, chest, itemFrame, lamp, lantern, lectern, lever, minecart, planks, rails, sign, stoneBricks, wallSign,
 } from "../parts/blocks";
+import { PICTURES } from "../parts/items";
 import { flower, LAND, meadow, shortGrass } from "../parts/land";
 import { villager } from "../parts/mobs";
 import { player } from "../parts/people";
 import type { Scene } from "../scene";
-import { B, type Model } from "../voxel";
+import { B } from "../voxel";
 
 /** Levers and the lamps they switch: two are on, one is off. */
 export const sliders: Scene = {
@@ -15,7 +16,7 @@ export const sliders: Scene = {
     [true, true, false].forEach((on, i) => {
       const x = (1 + i * 2) * B;
       lamp(model, x, LAND + 2 * B, B, on);
-      lever(model, x + 2, LAND + B, 2 * B, on);
+      lever(model, x + 2, LAND + B + 2, 2 * B, on);
     });
     player(model, 4 * B, LAND, 4 * B, { to: "-z", arms: "up", shirt: "red" });
     chest(model, 0, LAND, 3 * B, { to: "x" });
@@ -24,18 +25,6 @@ export const sliders: Scene = {
     return { model };
   },
 };
-
-export function lamp(model: Model, x: number, y: number, z: number, on: boolean): void {
-  const [bright, dim] = on ? (["straw.-20", "ore"] as const) : (["wood.36", "wood.50"] as const);
-  model.box(x, y, z, B, B, B, (i, j, k) => ((i - x) % 7 === 0 || (j - y) % 7 === 0 || (k - z) % 7 === 0 ? dim : (i + j) % 3 ? bright : dim));
-}
-
-/** A lever on a wall that looks along z. Down is on. */
-export function lever(model: Model, x: number, y: number, z: number, on: boolean): void {
-  model.box(x, y + 1, z, 4, 5, 1, "stone.-30");
-  if (on) model.box(x + 1, y, z + 1, 2, 4, 1, "plank").box(x + 1, y - 1, z + 2, 2, 3, 1, "plank");
-  else model.box(x + 1, y + 3, z + 1, 2, 4, 1, "plank").box(x + 1, y + 5, z + 2, 2, 3, 1, "plank");
-}
 
 /** A small library with an open book on its lectern. */
 export const help: Scene = {
@@ -55,9 +44,6 @@ export const help: Scene = {
   },
 };
 
-const EMERALD = sprite(["..gg..", ".gggg.", ".gggg.", ".gggg.", ".gggg.", "..gg.."], { g: "leaf.-24" });
-const BOOK = sprite(["......", ".rrrr.", ".rrrr.", ".rrrw.", ".wwww.", "......"], { r: "red", w: "paper" });
-
 /** The notice wall of a village, and a villager who trades. */
 export const board: Scene = {
   build() {
@@ -65,12 +51,9 @@ export const board: Scene = {
     model.blocks(0, 2, 1, 6, 3, 1, planks);
     for (const x of [0, 5]) model.blocks(x, 2, 1, 1, 3, 1, "wood.20");
     model.box(-2, LAND + 3 * B, B - 2, 6 * B + 4, 3, B + 4, "wood.8");
-    wallSign(model, B + 2, LAND + 2 * B, 2 * B, "z");
-    wallSign(model, 3 * B + 4, LAND + 2 * B, 2 * B, "z");
-    wallSign(model, B + 2, LAND + B, 2 * B, "z");
-    itemFrame(model, 3 * B + 5, LAND + B - 1, 2 * B, "z", EMERALD);
-    itemFrame(model, 2 * B + 5, LAND + 1, 2 * B, "z", BOOK);
-    villager(model, 5 * B, LAND, 4 * B, "z");
+    for (const [x, up] of [[1, 15], [3, 15], [2, 6]]) wallSign(model, x * B, LAND + up, 2 * B, "z");
+    for (const [x, up, picture] of [[2, 14, PICTURES.emerald], [4, 14, PICTURES.book], [1, 5, PICTURES.wheat], [3, 5, PICTURES.shard]] as const) itemFrame(model, x * B + 1, LAND + up, 2 * B, "z", picture);
+    villager(model, 5 * B + 4, LAND, 5 * B, "z");
     player(model, 2 * B, LAND, 5 * B, { to: "x", arms: "out", shirt: "red" });
     model.box(2 * B + 5, LAND + 10, 5 * B + 2, 2, 3, 2, "leaf.-24");
     flower(model, 6, LAND, 6, "red");

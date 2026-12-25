@@ -17,12 +17,20 @@ export function log(model: Model, x: number, y: number, z: number, height = B): 
   model.box(x + 3, y + height - 1, z + 3, 2, 1, 2, "plank.16");
 }
 
+/** Where a cube of a block stands on the face that shows it: across, and upwards or back. */
+export function onFace(x: number, y: number, z: number): [across: number, up: number] {
+  if (z === B - 1) return [x, y];
+  return x === B - 1 ? [z, y] : [x, z];
+}
+
+/** How the finds are spread in a block of ore. */
+const SPECKS = ["........", ".##.....", ".##..##.", "........", "..#.....", "..#..##.", ".....##.", "........"];
+
 /** Stone with specks of something better. */
 export function ore(model: Model, x: number, y: number, z: number, ink: Material, rock: Ink = "stone"): void {
-  const inside = (i: number) => i > 0 && i < B - 1;
   model.box(x, y, z, B, B, B, (i, j, k) => {
-    const within = [inside(i - x), inside(j - y), inside(k - z)].filter(Boolean).length >= 2;
-    return within && hash((i + 1) >> 1, j >> 1, (k + 1) >> 1, 3) < 0.42 ? ink : rock;
+    const [across, up] = onFace(i - x, j - y, k - z);
+    return SPECKS[up][across] === "#" ? ink : rock;
   });
 }
 
@@ -169,10 +177,13 @@ export function lantern(model: Model, x: number, y: number, z: number): void {
   model.box(x, y, z, 3, 1, 3, "slate.34").box(x, y + 1, z, 3, 2, 3, "ore").box(x, y + 3, z, 3, 1, 3, "slate.34").box(x + 1, y + 4, z + 1, 1, 1, 1, "slate.34");
 }
 
+/** How high the flames stand, for each cube in the middle of the fire. */
+const FLAMES = [[1, 3, 2, 1], [3, 5, 7, 2], [2, 8, 5, 4], [1, 4, 2, 3]];
+
 export function campfire(model: Model, x: number, y: number, z: number): void {
-  for (const across of [0, 5]) model.box(x + across, y, z, 2, 2, B, "wood.24");
-  for (const across of [1, 5]) model.box(x, y + 1, z + across, B, 2, 2, "wood.14");
-  model.box(x + 2, y + 2, z + 2, 4, 2, 4, "lava").box(x + 3, y + 4, z + 2, 2, 3, 3, "lava.-14").box(x + 2, y + 4, z + 4, 1, 2, 1, "straw").box(x + 3, y + 7, z + 3, 1, 2, 1, "straw");
+  for (const across of [0, 5]) model.box(x + across, y, z, 3, 2, B, "wood.24");
+  for (const across of [0, 5]) model.box(x, y + 1, z + across, B, 2, 3, "wood.14");
+  FLAMES.forEach((row, a) => row.forEach((height, b) => model.box(x + 2 + a, y + 2, z + 2 + b, 1, height, 1, (_i, j) => (j < y + 4 ? "straw" : "lava"))));
 }
 
 /** Posts and two rails, `blocks` long. Every post stands in the middle of its block. */
@@ -198,19 +209,17 @@ export function wallSign(model: Model, x: number, y: number, z: number, to: "x" 
   for (let line = 0; line < lines; line++) box(1, 3 - line * 2, 0, line % 2 ? 4 : 6, 1, 1, "wood.40");
 }
 
-/** A frame on a wall. `picture` paints what hangs in it, six cubes wide and high. */
-export function itemFrame(model: Model, x: number, y: number, z: number, to: "x" | "z", picture: (across: number, up: number) => Material | null): void {
+/** A frame on a wall with an item in it, which `picture` paints, four cubes wide and high. */
+export function itemFrame(model: Model, x: number, y: number, z: number, to: "x" | "z", picture: Picture): void {
   const box = facing(model, x, y, z, to);
   box(0, 0, 0, 6, 6, 1, "plank.-14");
-  for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) {
-    const ink = picture(a, b);
-    if (ink) box(a, b, 0, 1, 1, 1, ink);
-    else if (a > 0 && a < 5 && b > 0 && b < 5) box(a, b, 0, 1, 1, 1, "wood.10");
-  }
+  for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) box(a + 1, b + 1, 0, 1, 1, 1, picture(a, b) ?? "wood.30");
 }
 
-/** Frame and picture from rows of letters, the top row first. A dot stays empty. */
-export function sprite(rows: readonly string[], inks: Record<string, Material>): (across: number, up: number) => Material | null {
+export type Picture = (across: number, up: number) => Material | null;
+
+/** An item from rows of letters, the top row first. A dot stays empty. */
+export function sprite(rows: readonly string[], inks: Record<string, Material>): Picture {
   return (across, up) => inks[rows[rows.length - 1 - up]?.[across] ?? "."] ?? null;
 }
 
@@ -267,4 +276,19 @@ export function boat(model: Model, x: number, y: number, z: number, along: "x" |
   box(0, 0, 0, B, 3, 14, "plank.6");
   box(1, 1, 1, 6, 2, 12, null);
   box(1, 0, 1, 6, 1, 12, "plank.20");
+}
+
+/** A redstone lamp. Its light shines through a lattice. */
+export function lamp(model: Model, x: number, y: number, z: number, on: boolean): void {
+  const [light, lattice] = on ? (["straw", "ore.20"] as const) : (["wood.44", "wood.24"] as const);
+  model.box(x, y, z, B, B, B, (i, j, k) => {
+    const [across, up] = onFace(i - x, j - y, k - z);
+    return across % 7 === 0 || up % 7 === 0 || (across + up) % 7 === 0 || across === up ? lattice : light;
+  });
+}
+
+/** A lever on a wall that looks along z, three cubes wide. Down is on. */
+export function lever(model: Model, x: number, y: number, z: number, on: boolean): void {
+  model.box(x, y, z, 3, 4, 1, "slate.20");
+  for (let reach = 0; reach < 3; reach++) model.box(x + 1, y + (on ? 1 - reach : 1 + reach), z + 1 + reach, 1, 2, 1, reach === 2 ? "plank.-10" : "wood");
 }

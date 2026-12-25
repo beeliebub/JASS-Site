@@ -83,9 +83,9 @@ export function chicken(model: Model, x: number, y: number, z: number, to: Facin
   const box = facing(model, x, y, z, to);
   for (const leg of [-1, 1]) box(leg, 0, 0, 1, 2, 1, "ore");
   box(-1, 2, -2, 3, 3, 4, "white");
-  for (const wing of [-2, 2]) box(wing, 3, -1, 1, 2, 3, "white.10");
+  for (const wing of [-2, 2]) box(wing, 2, -1, 1, 3, 3, "white.10");
   box(-1, 4, 1, 3, 4, 2, "white");
-  for (const eye of [-1, 1]) box(eye, 7, 2, 1, 1, 1, "dark");
-  box(0, 6, 3, 1, 1, 1, "ore");
-  box(0, 5, 3, 1, 1, 1, "red");
+  for (const eye of [-1, 1]) box(eye, 6, 2, 1, 1, 1, "dark");
+  box(-1, 5, 3, 3, 1, 1, "ore");
+  box(0, 4, 3, 1, 1, 1, "red");
 }

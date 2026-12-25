@@ -204,7 +204,8 @@ what to do next.
 
 - 16 color tokens per theme, as CSS custom properties. Built-in themes are in `lib/themes.ts` and
   `app/styles/themes.css`; those made by admins are `CustomTheme` rows, one column per token so that each
-  gets its own check. Without a choice the site follows the device's light or dark setting.
+  gets its own check. Without a choice the site follows the device's light or dark setting. “Your color” in the
+  footer is a theme too (`own-day`, `own-night`), mixed in CSS from the color that `lib/theme-script.ts` puts on `<html>`.
 - A page's own theme covers its header and footer too (`site-chrome.tsx`). Deleting a theme in use sets
   its pages back to the visitor's theme (`onDelete: SetNull`).
 - `app/styles/*.css` holds component classes, which `app/globals.css` puts into Tailwind's layers: `parts`

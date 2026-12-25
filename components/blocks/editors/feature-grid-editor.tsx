@@ -43,6 +43,7 @@ export function FeatureGridEditor({ id: blockId, data, references: { features, f
       <EntryGrid
         heading={<EditableText wraps value={data.heading ?? ""} onSave={(heading) => saveBlock({ heading })} label="heading beside the entries" allowEmpty placeholder="Heading (optional)" />}
         tone={tone}
+        // Without the articles, so that a click leads to the entry somebody wants to edit.
         index={numbered.map(({ anchor, number, title }) => ({ id: anchor, number, title }))}
         footer={
           <AddButton onClick={() => setAdding(true)} className="mt-4">

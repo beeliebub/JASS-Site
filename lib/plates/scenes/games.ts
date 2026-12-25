@@ -1,5 +1,6 @@
-import { hay, planks } from "../parts/blocks";
-import { LAND, meadow } from "../parts/land";
+import { hay, onFace } from "../parts/blocks";
+import { arrow } from "../parts/items";
+import { flower, LAND, meadow, shortGrass } from "../parts/land";
 import { skeleton } from "../parts/mobs";
 import { player } from "../parts/people";
 import type { Scene } from "../scene";
@@ -21,34 +22,27 @@ export function andrew(model: Model, x: number, y: number, z: number): void {
   player(model, x, y, z, { shirt: "leaf.10", legs: "slate.10", hair: "wood.10" });
 }
 
-/** A target block that was hit in the middle, and a skeleton that didn't. */
+/** Targets that were hit, and a skeleton that shoots back. */
 export const target: Scene = {
   build() {
     const model = meadow(8, 7, 6);
-    hay(model, B, LAND, 0);
-    targetBlock(model, B, LAND + B, 0);
-    hay(model, 3 * B, LAND, 0);
-    targetBlock(model, 3 * B, LAND + B, 0);
-    arrow(model, B + 4, LAND + B + 4, B);
-    arrow(model, 3 * B + 6, LAND + B + 2, B);
-    arrow(model, 3 * B + 2, LAND + B + 5, B);
-    player(model, 2 * B, LAND, 5 * B, { to: "-z", arms: "out", tool: "bow", shirt: "red" });
-    skeleton(model, 6 * B + 4, LAND, 2 * B + 4, "z");
-    arrow(model, 6 * B + 5, LAND, 5 * B);
-    model.blocks(0, 2, 0, 1, 1, 1, planks);
+    for (const x of [1, 3]) {
+      hay(model, x * B, LAND, 0);
+      targetBlock(model, x * B, LAND + B, 0);
+    }
+    for (const [x, y] of [[B + 4, B + 4], [3 * B + 6, B + 3], [3 * B + 2, B + 6]]) arrow(model, x, LAND + y, 2 * B - 2, "-z");
+    skeleton(model, B + 4, LAND, 4 * B + 4, "x");
+    arrow(model, 4 * B - 2, LAND + 10, 4 * B + 6, "x");
+    player(model, 6 * B + 4, LAND, 4 * B + 4, { to: "-x", arms: "out", tool: "bow", shirt: "red" });
+    shortGrass(model, 6, LAND, 1);
+    flower(model, 4, LAND, 6, "straw");
     return { model };
   },
 };
 
 function targetBlock(model: Model, x: number, y: number, z: number): void {
-  const ring = (a: number, b: number) => Math.floor(Math.max(Math.abs(a - 3.5), Math.abs(b - 3.5)));
   model.box(x, y, z, B, B, B, (i, j, k) => {
-    const from = k - z === 7 ? ring(i - x, j - y) : i - x === 7 ? ring(k - z, j - y) : ring(i - x, k - z);
-    return from % 2 ? "white.4" : "red";
+    const [across, up] = onFace(i - x, j - y, k - z);
+    return Math.floor(Math.max(Math.abs(across - 3.5), Math.abs(up - 3.5))) % 2 ? "white.4" : "red";
   });
-}
-
-/** It flew along -z, so the feathers point to the viewer. */
-function arrow(model: Model, x: number, y: number, z: number): void {
-  model.box(x, y, z, 1, 1, 6, "wood.20").box(x, y, z + 5, 1, 2, 2, "white");
 }

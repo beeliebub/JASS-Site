@@ -550,6 +550,21 @@
   fill: color-mix(in oklab, var(--primary) var(--day), var(--surface-2));
 }
 
+/* "Your color", as long as nobody has picked one. */
+.cube--any {
+  .cube__top {
+    fill: #ffc432;
+  }
+
+  .cube__left {
+    fill: #e2523c;
+  }
+
+  .cube__right {
+    fill: #4f93e2;
+  }
+}
+
 .cube__edges {
   fill: none;
   stroke: currentColor;

@@ -99,7 +99,8 @@ export function flower(model: Model, x: number, y: number, z: number, ink: Mater
 }
 
 export function shortGrass(model: Model, x: number, y: number, z: number): void {
-  for (const [a, b, height] of [[2, 3, 3], [4, 5, 5], [5, 2, 4], [6, 5, 3], [3, 6, 4]]) model.box(x * B + a, y, z * B + b, 1, height, 1, "leaf.-6");
+  const blades = [[1, 4, 2], [2, 2, 4], [2, 6, 3], [3, 4, 5], [4, 1, 3], [4, 6, 4], [5, 3, 5], [5, 5, 3], [6, 2, 2], [6, 6, 2]];
+  for (const [a, b, height] of blades) model.box(x * B + a, y, z * B + b, 1, height, 1, "grass.16").box(x * B + a, y + height - 1, z * B + b, 1, 1, 1, "grass.-6");
 }
 
 /** Farmland in rows. `growth` goes from 0 for bare soil to 1 for ripe wheat. */

@@ -132,16 +132,21 @@ function lightOn(model: Model): (x: number, y: number, z: number, face: Face) =>
     }
     return false;
   };
-  const underRoof = (x: number, y: number, z: number): boolean => {
+  const underRoof = (x: number, y: number, z: number, face: Face): boolean => {
     if (x >= width || z >= depth) return false;
     const top = Math.min(height - 1, highest[z], y + ROOF_WITHIN);
-    for (let j = y + 1; j <= top; j++) if (cells[model.index(x, j, z)]) return true;
+    for (let j = y + 1; j <= top; j++) if (cells[model.index(x, j, z)] && (face === TOP || isRoof(x, j, z, face))) return true;
     return false;
   };
+  /** What sticks out of a wall only darkens it when it is broad: a roof does, a frame, a lever or an arrow doesn't. */
+  const isRoof = (x: number, y: number, z: number, wall: Face): boolean =>
+    wall === LEFT
+      ? model.at(x, y, z + 1) > 0 && (model.at(x - 1, y, z + 1) > 0 || model.at(x + 1, y, z + 1) > 0)
+      : model.at(x + 1, y, z) > 0 && (model.at(x + 1, y, z - 1) > 0 || model.at(x + 1, y, z + 1) > 0);
 
   return (x, y, z, face) => {
     // The open cube in front of the face decides whether it is indoors.
-    if (underRoof(face === RIGHT ? x + 1 : x, y, face === LEFT ? z + 1 : z)) return INDOORS;
+    if (underRoof(face === RIGHT ? x + 1 : x, y, face === LEFT ? z + 1 : z, face)) return INDOORS;
     return face === TOP && inShadow(x, y, z) ? SHADOW : SUN;
   };
 }
